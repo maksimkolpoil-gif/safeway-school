@@ -1,0 +1,24 @@
+{
+  "author": {
+    "fio": "",
+    "age": "",
+    "course": "",
+    "year": "",
+    "specialty": "",
+    "phone": "",
+    "email": ""
+  },
+  "supervisor": {
+    "fio": "",
+    "position": "",
+    "degree": "",
+    "phone": "",
+    "email": ""
+  },
+  "contact": {
+    "fio": "",
+    "phone": "",
+    "email": ""
+  },
+  "videoUrl": ""
+}

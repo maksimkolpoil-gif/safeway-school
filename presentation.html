@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeWay School — презентация</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@440;560;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07111c;
+    --ink: #f4f7fb;
+    --muted: #9aabbd;
+    --mint: #2fd38a;
+    --mint-2: #7ef0bf;
+    --sky: #7eb6ff;
+    --amber: #ffb83d;
+    --line: rgba(255,255,255,.1);
+    --card: rgba(255,255,255,.045);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+  body {
+    font-family: Manrope, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  .stage { position: relative; height: 100%; }
+  .bg {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 8% -10%, rgba(47,211,138,.16), transparent 60%),
+      radial-gradient(800px 480px at 110% 10%, rgba(75,155,255,.14), transparent 55%),
+      radial-gradient(700px 500px at 70% 120%, rgba(255,184,61,.08), transparent 50%);
+  }
+  .bg::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.55'/></svg>");
+    opacity: .035; mix-blend-mode: overlay;
+  }
+  .slide {
+    position: absolute; inset: 0;
+    padding: 76px clamp(28px, 4.5vw, 76px) 78px;
+    display: grid;
+    align-content: start;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(22px);
+    transition: opacity .55s ease, transform .65s cubic-bezier(.16,.84,.32,1), visibility .55s;
+  }
+  .slide.on { opacity: 1; visibility: visible; transform: none; z-index: 2; }
+  .kicker {
+    margin: 0 0 12px;
+    color: var(--mint);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(52px, 6.4vw, 96px);
+    line-height: .92;
+    letter-spacing: -.045em;
+    font-weight: 800;
+  }
+  h1 span { color: var(--mint-2); }
+  h2 {
+    margin: 0;
+    font-size: clamp(30px, 3.2vw, 48px);
+    line-height: 1.05;
+    letter-spacing: -.035em;
+    font-weight: 800;
+    max-width: 18ch;
+  }
+  .lead {
+    margin: 18px 0 0;
+    max-width: 38ch;
+    color: #d5e0ea;
+    font-size: clamp(16px, 1.45vw, 22px);
+    line-height: 1.45;
+    font-weight: 560;
+  }
+  .muted { color: var(--muted); }
+  .split { display: grid; grid-template-columns: 1.02fr .98fr; gap: clamp(24px, 3vw, 48px); align-items: center; min-height: calc(100vh - 168px); }
+  .split.rev { grid-template-columns: .92fr 1.08fr; }
+  .col { min-width: 0; min-height: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+  .chip {
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,.04);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 14px;
+    color: #d7e2ec;
+  }
+  .frame {
+    position: relative;
+    margin: 0;
+    border-radius: 28px;
+    padding: 10px 10px 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.03));
+    border: 1px solid rgba(255,255,255,.12);
+    box-shadow: 0 24px 70px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.14);
+  }
+  .frame img {
+    width: 100%; height: auto; max-height: min(60vh, 540px);
+    object-fit: contain; object-position: center;
+    border-radius: 18px; display: block; background: #0c1624;
+  }
+  .frame figcaption {
+    height: 36px; display: flex; align-items: center;
+    padding: 0 8px; color: #c5d3e0; font-size: 13px; letter-spacing: .01em;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 28px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 28px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 20px 22px 18px;
+    min-height: 0;
+  }
+  .card .n {
+    color: var(--mint); font-weight: 800; font-size: 13px; letter-spacing: .14em;
+  }
+  .card h3 { margin: 8px 0 6px; font-size: clamp(18px, 1.5vw, 22px); letter-spacing: -.02em; }
+  .card p, .row p { margin: 0; color: #c5d2de; line-height: 1.4; font-size: clamp(14px, 1.15vw, 16px); }
+  .list { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
+  .row {
+    display: grid; grid-template-columns: 42px 1fr; gap: 12px; align-items: start;
+    padding: 12px 14px; border-radius: 16px;
+    background: rgba(255,255,255,.035); border: 1px solid var(--line);
+  }
+  .row b {
+    color: var(--mint); font-size: 15px; letter-spacing: .04em; padding-top: 1px;
+  }
+  .steps { display: flex; flex-direction: column; gap: 0; margin-top: 18px; }
+  .step {
+    display: grid; grid-template-columns: 28px 1fr; gap: 12px;
+    padding: 8px 0;
+  }
+  .step i {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: rgba(47,211,138,.14); color: var(--mint);
+    font-style: normal; font-weight: 800; font-size: 13px;
+    box-shadow: inset 0 0 0 1px rgba(47,211,138,.35);
+  }
+  .step p { margin: 0; color: #d5e0ea; font-size: clamp(14px, 1.15vw, 16.5px); line-height: 1.35; }
+  .facts { display: flex; gap: 12px; margin-top: 26px; }
+  .fact {
+    flex: 1; padding: 16px 16px 14px; border-radius: 18px;
+    background: rgba(255,255,255,.04); border: 1px solid var(--line);
+  }
+  .fact strong { display: block; font-size: clamp(26px, 2.4vw, 36px); letter-spacing: -.03em; }
+  .fact span { color: var(--muted); font-size: 13px; }
+  .url {
+    display: inline-flex; margin-top: 18px; padding: 12px 16px;
+    border-radius: 14px; background: #123226; color: var(--mint-2);
+    text-decoration: none; font-weight: 700; letter-spacing: -.01em;
+    border: 1px solid rgba(47,211,138,.35);
+  }
+  .note { margin-top: 14px; color: var(--muted); font-size: 14px; max-width: 62ch; line-height: 1.45; }
+  .topbar, .bottom {
+    position: absolute; left: clamp(28px, 4.5vw, 76px); right: clamp(28px, 4.5vw, 76px);
+    z-index: 5; display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none;
+  }
+  .topbar { top: 18px; color: #8ea0b3; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+  .brand { display: flex; align-items: center; gap: 8px; color: #d5e0ea; font-weight: 800; letter-spacing: 0; text-transform: none; font-size: 14px; }
+  .logo {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: linear-gradient(180deg, #3ee59a, #149a62);
+    display: grid; place-items: center;
+  }
+  .bottom { bottom: 16px; }
+  .count { color: #9aabbd; font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: .12em; }
+  .nav { display: flex; gap: 8px; pointer-events: auto; }
+  button.arr {
+    width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid var(--line); background: rgba(255,255,255,.04);
+    color: white; cursor: pointer; font-size: 18px;
+  }
+  button.arr:hover { background: rgba(255,255,255,.1); }
+  .bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 6;
+    background: rgba(255,255,255,.06);
+  }
+  .bar > i {
+    display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--mint), #9cf0cb);
+    transition: width .45s cubic-bezier(.16,.84,.32,1);
+  }
+  .rise { opacity: 0; transform: translateY(16px); }
+  .slide.on .rise { animation: rise .7s cubic-bezier(.16,.84,.32,1) forwards; animation-delay: calc(var(--d, 0) * 70ms); }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .keys { margin-top: 22px; color: #7f90a3; font-size: 13px; }
+  kbd {
+    display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
+    border-radius: 6px; border: 1px solid rgba(255,255,255,.16); color: #d5e0ea; font-family: inherit;
+  }
+  @media (max-width: 980px) {
+    .split, .split.rev, .grid3 { grid-template-columns: 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
+    .frame img { max-height: 34vh; }
+    h2 { max-width: none; }
+    .slide { overflow: auto; }
+  }
+  @media (max-height: 760px) {
+    h1 { font-size: 58px; }
+    .frame img { max-height: 50vh; }
+    .card { padding: 14px 16px; }
+    .grid2, .grid3, .list { margin-top: 16px; }
+    .step { padding: 5px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .slide, .bar > i, .rise { transition: none; animation: none; opacity: 1; transform: none; }
+  }
+  @page { size: 423mm 238mm; margin: 0; }
+  @media print {
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { height: auto; overflow: visible; background: #07111c; }
+    .bg, .topbar, .bottom, .bar, .keys { display: none !important; }
+    .stage { position: static; height: auto; }
+    .slide {
+      position: relative; inset: auto; display: grid !important;
+      width: 423mm; height: 238mm; max-height: 238mm; overflow: hidden;
+      opacity: 1 !important; visibility: visible !important; transform: none !important;
+      background: #07111c; break-after: page; break-inside: avoid; page-break-after: always;
+    }
+    .slide:last-child { break-after: auto; page-break-after: auto; }
+    .rise { animation: none !important; opacity: 1 !important; transform: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="stage" id="stage">
+
+  <section class="slide on">
+    <div class="split">
+      <div class="col">
+        <p class="kicker rise" style="--d:0">Учебный проект · Волгодонск</p>
+        <h1 class="rise" style="--d:1">SafeWay<br><span>School</span></h1>
+        <p class="lead rise" style="--d:2">Интерактивная карта безопасных маршрутов для школьников. Приложение показывает не самый короткий путь, а более спокойный — и ведёт по нему.</p>
+        <div class="chips rise" style="--d:3">
+        <span class="chip">Пешком и с родителями</span>
+        <span class="chip">Оценка 0–100</span>
+        <span class="chip">Общие отметки</span>
+        </div>
+        <p class="keys rise" style="--d:4"><kbd>←</kbd> <kbd>→</kbd> листать</p>
+      </div>
+      <figure class="frame rise" style="--d:3">
+        <img src="презентация-кадры/01-home.png" alt="Главный экран: карта Волгодонска, адрес Морская улица 18 и кнопки школ">
+        <figcaption>Главный экран. Демо: Морская улица, 18, старый город</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="slide">
+    <p class="kicker rise" style="--d:0">01 — Цели</p>
+    <h2 class="rise" style="--d:1">Зачем это ребёнку и родителю</h2>
+    <div class="grid2">
+      <article class="card rise" style="--d:2"><div class="n">01</div><h3>Дойти спокойнее</h3><p>От текущего места до школы, дома или любого адреса — пешком, с видимой линией на карте.</p></article>
+      <article class="card rise" style="--d:3"><div class="n">02</div><h3>Понять оценку</h3><p>Цифра 0–100 раскрыта: переходы, крупные дороги, мост, железная дорога, стройки и отметки людей.</p></article>
+      <article class="card rise" style="--d:4"><div class="n">03</div><h3>Вести по пути</h3><p>Поворот, расстояние до него и отдельная подсказка, когда впереди переход.</p></article>
+      <article class="card rise" style="--d:5"><div class="n">04</div><h3>Связать с семьёй</h3><p>Время выхода к уроку, сообщение «где я», звонок родителю и 112, если стало страшно.</p></article>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="split">
+      <div class="col">
+        <p class="kicker rise" style="--d:0">02 — Задачи</p>
+        <h2 class="rise" style="--d:1">Что нужно было собрать в одном приложении</h2>
+        <p class="lead rise" style="--d:2">Один человек, веб-версия. Телефон открывает ту же страницу и может поставить её на экран.</p>
+      </div>
+      <div class="col list">
+        <div class="row rise" style="--d:2"><b>01</b><p>Определять, где человек, и находить любой адрес — не только в Волгодонске.</p></div>
+        <div class="row rise" style="--d:3"><b>02</b><p>Строить пеший маршрут и рядом показывать, сколько ехать, если везут родители.</p></div>
+        <div class="row rise" style="--d:4"><b>03</b><p>Сравнивать несколько путей и оставлять более спокойный.</p></div>
+        <div class="row rise" style="--d:5"><b>04</b><p>Показать, где нельзя переходить, и принять отметку, которую потом видят все.</p></div>
+        <div class="row rise" style="--d:6"><b>05</b><p>Сделать ведение: стрелка, голос, подсказка у перехода, перестроение, если ушёл с линии.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="split">
+      <div class="col">
+        <p class="kicker rise" style="--d:0">03 — Как работает</p>
+        <h2 class="rise" style="--d:1">От точки на карте до цветной линии</h2>
+        <div class="steps">
+          <div class="step rise" style="--d:2"><i>1</i><p>Берётся точка «я здесь»: GPS телефона или демо-точка в старом городе.</p></div>
+          <div class="step rise" style="--d:3"><i>2</i><p>Человек пишет адрес или нажимает школу. Маршрут заканчивается именно там.</p></div>
+          <div class="step rise" style="--d:4"><i>3</i><p>Пеший путь рисуется сразу. Затем сравниваются ещё варианты.</p></div>
+          <div class="step rise" style="--d:5"><i>4</i><p>Каждый путь сверяется с картой города и с общими отметками людей.</p></div>
+          <div class="step rise" style="--d:6"><i>5</i><p>Линия красится по участкам. Рядом — время пешком, время на машине и оценка.</p></div>
+        </div>
+      </div>
+      <figure class="frame rise" style="--d:3">
+        <img src="презентация-кадры/02-route.png" alt="Маршрут из старого города до ВТИТБиД: пешком 1 час 23 минуты, на машине 11 минут, безопасность 51 из 100">
+        <figcaption>Морская, 18 → ВТИТБиД, Гагарина, 13 · вечером 51 из 100</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="split rev">
+      <figure class="frame rise" style="--d:2">
+        <img src="презентация-кадры/03-layer.png" alt="Слой безопасности: легенда, красный пунктир вдоль дорог и цветной маршрут">
+        <figcaption>Слой включён. Жёлтый кусок пути — здесь внимательнее</figcaption>
+      </figure>
+      <div class="col">
+        <p class="kicker rise" style="--d:0">04 — Внутри карты</p>
+        <h2 class="rise" style="--d:1">Опасное место видно заранее</h2>
+        <div class="list">
+          <div class="row rise" style="--d:2"><b style="color:#ff6b78">●</b><p>Красный пунктир — по этой линии переходить нельзя, ищем переход.</p></div>
+          <div class="row rise" style="--d:3"><b style="color:#ffb83d">●</b><p>Крупный перекрёсток, железнодорожный переезд и стройка отмечены отдельно.</p></div>
+          <div class="row rise" style="--d:4"><b style="color:#2fd38a">●</b><p>Цвет точки перехода: светофор, зебра или переход, где светофор на карте не отмечен.</p></div>
+          <div class="row rise" style="--d:5"><b style="color:#7eb6ff">●</b><p>Школа, больница, аптека, магазин — куда можно зайти, если страшно или потерялся.</p></div>
+        </div>
+      </div>
+    </div>
+    </section>
+
+    <section class="slide">
+      <div class="split">
+        <div class="col">
+          <p class="kicker rise" style="--d:0">05 — Общие отметки</p>
+          <h2 class="rise" style="--d:1">Опасность видит не один человек</h2>
+          <p class="lead rise" style="--d:2">Мама отметила «темно, нет фонарей». Через пять минут или через три часа отметку видит любой, кто открыл карту. Маршрут её учитывает.</p>
+          <div class="list">
+            <div class="row rise" style="--d:3"><b>◎</b><p>Темно, нет тротуара, опасный переход, собаки, стройка, подозрительные люди.</p></div>
+            <div class="row rise" style="--d:4"><b>⏳</b><p>Срок свой: 7 дней, если рядом люди, и до 45 дней, если нет тротуара.</p></div>
+            <div class="row rise" style="--d:5"><b>✕</b><p>Когда опасность прошла, отметку может убрать кто угодно. Сама она тоже исчезнет.</p></div>
+          </div>
+        </div>
+        <figure class="frame rise" style="--d:3">
+          <img src="презентация-кадры/06-marks.png" alt="Окно «Что здесь опасно»: шесть видов общих отметок">
+          <figcaption>Волгодонск, старый город · отметку увидят все</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="split">
+        <div class="col">
+          <p class="kicker rise" style="--d:0">06 — Ведение</p>
+        <h2 class="rise" style="--d:1">«В путь» ведёт, а не просто рисует линию</h2>
+        <div class="list">
+          <div class="row rise" style="--d:2"><b>→</b><p>Стрелка и фраза: сколько метров и куда повернуть.</p></div>
+          <div class="row rise" style="--d:3"><b>→</b><p>Снизу остаток пути и время прибытия. Голос можно выключить.</p></div>
+          <div class="row rise" style="--d:4"><b>→</b><p>Перед сложным переходом появляется отдельная подсказка.</p></div>
+          <div class="row rise" style="--d:5"><b>→</b><p>В демо точка идёт по линии сама — проект можно показать без прогулки.</p></div>
+        </div>
+      </div>
+      <figure class="frame rise" style="--d:3">
+        <img src="презентация-кадры/04-nav.png" alt="Навигатор: через 100 метров повернуть налево, осталось 1 час 4 минуты">
+        <figcaption>Демо-проход. 100 м · поверните налево · осталось 4,8 км</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="split rev">
+      <figure class="frame rise" style="--d:2">
+        <img src="презентация-кадры/05-sos.png" alt="Окно SOS: позвонить 112, родителю, отправить геопозицию и список ближайших безопасных мест">
+        <figcaption>Рядом: Пятёрочка 30 м, детская больница 220 м, аптека 290 м</figcaption>
+      </figure>
+      <div class="col">
+        <p class="kicker rise" style="--d:0">07 — Если страшно</p>
+        <h2 class="rise" style="--d:1">Помощь в один экран</h2>
+        <p class="lead rise" style="--d:2">Кнопка SOS не прячется в меню. На экране сразу три действия и ближайшие спокойные места.</p>
+        <div class="list">
+          <div class="row rise" style="--d:3"><b>112</b><p>Звонок в экстренную службу.</p></div>
+          <div class="row rise" style="--d:4"><b>Дом</b><p>Позвонить родителю или отправить, где сейчас находишься.</p></div>
+          <div class="row rise" style="--d:5"><b>Идти</b><p>Магазин, аптека или больница рядом — и маршрут именно туда.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <p class="kicker rise" style="--d:0">08 — Плюсы</p>
+    <h2 class="rise" style="--d:1">Чем это отличается от обычного навигатора</h2>
+    <div class="grid3">
+      <article class="card rise" style="--d:2"><div class="n">01</div><h3>Безопасность, не только минуты</h3><p>Обычный навигатор выбирает быстрее. Здесь путь ещё и разбирается по переходам и дорогам.</p></article>
+      <article class="card rise" style="--d:3"><div class="n">02</div><h3>Оценка объяснена</h3><p>Видно, сколько светофоров, где светофор на карте не отмечен и какой кусок линии жёлтый.</p></article>
+      <article class="card rise" style="--d:4"><div class="n">03</div><h3>Два способа добраться</h3><p>Пешком и «везут родители» стоят рядом: 1 ч 23 мин и 11 мин. Это разные пути.</p></article>
+      <article class="card rise" style="--d:5"><div class="n">04</div><h3>Карта, которую ведут люди</h3><p>Отметку видят все. Маршрут её учитывает, а когда срок вышел — она пропадает сама.</p></article>
+      <article class="card rise" style="--d:6"><div class="n">05</div><h3>Слой на карте</h3><p>Красный пунктир, переезды и «куда зайти» собраны для детского пути, а не спрятаны в настройках.</p></article>
+      <article class="card rise" style="--d:7"><div class="n">06</div><h3>Открыл и пошёл</h3><p>Бесплатно, без аккаунта. Ссылка в браузере, на телефон ставится с экрана «Домой».</p></article>
+    </div>
+  </section>
+
+  <section class="slide">
+    <p class="kicker rise" style="--d:0">Заключение</p>
+    <h2 class="rise" style="--d:1;max-width:20ch">Прототип уже ведёт по настоящему Волгодонску</h2>
+    <div class="facts">
+      <div class="fact rise" style="--d:2"><strong>6,3 км</strong><span>пешком до ВТИТБиД</span></div>
+      <div class="fact rise" style="--d:3"><strong>1 ч 23 мин</strong><span>против 11 минут на машине</span></div>
+      <div class="fact rise" style="--d:4"><strong>51 / 100</strong><span>вечером: идти можно, но внимательно</span></div>
+    </div>
+    <a class="url rise" style="--d:5" href="https://safeway-school-vdonsk-4587.deed.page/map.html">safeway-school-vdonsk-4587.deed.page</a>
+    <p class="note rise" style="--d:6">Это учебный прототип. Карта не заменяет глаза: переходить только по переходу. Отметку опасного места видит любой, кто открыл приложение, и она сама пропадает. Данные OpenStreetMap местами неполные, спорные точки нужно сверять с учителем и ГИБДД.</p>
+  </section>
+
+</div>
+
+<div class="topbar">
+  <div class="brand"><span class="logo"></span> SafeWay School</div>
+  <div>ГБПОУ РО «ВТИТБиД»</div>
+</div>
+<div class="bottom">
+  <div class="count" id="count">01 / 09</div>
+  <div class="nav">
+    <button class="arr" id="prev" type="button" aria-label="Назад">←</button>
+    <button class="arr" id="next" type="button" aria-label="Дальше">→</button>
+  </div>
+</div>
+<div class="bar"><i id="bar"></i></div>
+
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  const bar = document.getElementById("bar");
+  const count = document.getElementById("count");
+  let i = 0;
+
+  function show(n) {
+    n = Math.max(0, Math.min(slides.length - 1, n));
+    if (n === i && slides[i].classList.contains("on")) {
+      paint(n);
+      return;
+    }
+    slides[i].classList.remove("on");
+    i = n;
+    slides[i].classList.add("on");
+    slides[i].querySelectorAll(".rise").forEach((el) => {
+      el.style.animation = "none";
+      void el.offsetWidth;
+      el.style.animation = "";
+    });
+    paint(n);
+  }
+
+  function paint(n) {
+    bar.style.width = ((n + 1) / slides.length * 100) + "%";
+    count.textContent = String(n + 1).padStart(2, "0") + "  /  " + String(slides.length).padStart(2, "0");
+  }
+
+  document.getElementById("next").onclick = () => show(i + 1);
+  document.getElementById("prev").onclick = () => show(i - 1);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+  });
+
+  paint(0);
+</script>
+</body>
+</html>

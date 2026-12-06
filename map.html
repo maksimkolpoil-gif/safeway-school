@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1b2d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SafeWay" />
+  <title>SafeWay School — безопасный путь</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div id="map" aria-label="Карта"></div>
+
+  <!-- Верхняя панель -->
+  <header class="top-bar" id="topBar">
+    <div class="brand-chip">
+      <img src="icons/icon-192.png" alt="" class="brand-logo" />
+      <div class="brand-text">
+        <strong>SafeWay</strong>
+        <span id="brandSub">⭐ 0 · безопасный путь</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn hidden" id="btnInstall" type="button" title="Установить на телефон">⤓</button>
+      <button class="icon-btn" id="btnLayer" type="button" title="Слой безопасности">🛡</button>
+      <button class="icon-btn" id="btnFolk" type="button" title="Живые имена">🏷</button>
+      <button class="icon-btn" id="btnReport" type="button" title="Отметить опасное место">⚠</button>
+      <button class="icon-btn" id="btnLocate" type="button" title="Где я">◎</button>
+      <button class="icon-btn" id="btnDemo" type="button" title="Демо: Старый город Волгодонска">▶</button>
+      <button class="icon-btn sos" id="btnSos" type="button" title="SOS">SOS</button>
+    </div>
+  </header>
+
+  <!-- Легенда слоя безопасности -->
+  <div class="legend-card hidden" id="layerLegend">
+    <div class="legend-head"><b>🛡 Слой безопасности</b><button type="button" id="legendClose" title="Скрыть легенду">✕</button></div>
+    <div class="legend-row"><i class="lg-line"></i>здесь нельзя переходить</div>
+    <div class="legend-row"><span class="danger-pin sm">⚠</span>крупный перекрёсток</div>
+    <div class="legend-row"><span class="rail-pin sm">🚆</span>железнодорожный переезд</div>
+    <div class="legend-row"><i class="lg-build"></i>стройка</div>
+    <div class="legend-row"><i class="lg-dot s"></i><i class="lg-dot z"></i><i class="lg-dot u"></i>переходы: светофор, зебра, без светофора</div>
+    <div class="legend-row"><span>👮🏥💊🛒</span>безопасные места</div>
+    <div class="legend-row"><span>🌑🚧</span>отметки людей — их видят все</div>
+  </div>
+
+  <div class="legend-card hidden" id="folkLegend">
+    <div class="legend-head"><b>🏷 Живые имена</b><button type="button" id="folkLegendClose" title="Скрыть легенду">✕</button></div>
+    <div class="legend-row"><i class="lg-folk"></i>народное название места</div>
+    <p class="legend-note">Нажмите метку: откроется окно с фотографией и историей места.</p>
+  </div>
+
+  <!-- Свёрнутое состояние: плашка внизу -->
+  <div class="peek" id="peek">
+    <button class="peek-main" id="peekMain" type="button">
+      <span class="peek-icon">🔍</span>
+      <span class="peek-text" id="peekText">Куда идём?</span>
+      <span class="peek-chevron">⌃</span>
+    </button>
+    <button class="peek-go hidden" id="peekGo" type="button">В путь</button>
+  </div>
+
+  <!-- Основная панель -->
+  <section class="sheet open" id="sheet">
+    <div class="sheet-card" id="sheetCard">
+      <div class="sheet-grip" id="sheetGrip" title="Потяните вниз или нажмите, чтобы убрать">
+        <span class="grip-bar"></span>
+        <span class="grip-hint">свернуть</span>
+      </div>
+
+      <div class="where">
+        <div class="where-row">
+          <span class="dot from"></span>
+          <div class="where-body">
+            <div class="label">Я сейчас</div>
+            <div class="current-address" id="currentAddress">Ловлю GPS…</div>
+            <div class="gps-meta" id="gpsMeta">разрешите геолокацию</div>
+          </div>
+        </div>
+        <div class="where-line"></div>
+        <div class="where-row">
+          <span class="dot to"></span>
+          <div class="where-body">
+            <div class="label">Куда</div>
+            <div class="input-wrap">
+              <input id="destination" type="text" placeholder="Адрес, школа или «дом»" autocomplete="off" enterkeyhint="search" />
+              <ul class="suggestions" id="suggestions"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="quick" id="quick"></div>
+
+      <div class="actions">
+        <button class="btn secondary" id="btnRoute" type="button" disabled>Построить</button>
+        <button class="btn primary" id="btnNav" type="button" disabled>В путь</button>
+      </div>
+
+      <div class="status" id="status">Введите адрес — SafeWay сам подберёт самый безопасный путь.</div>
+
+      <div class="result hidden" id="result">
+        <div class="mode-grid">
+          <button type="button" class="mode-card active" id="modeWalk">
+            <span class="mode-title">🚶 Пешком</span>
+            <span class="mode-time" id="walkTime">—</span>
+            <span class="mode-sub" id="walkDist">—</span>
+            <span class="mode-safety" id="walkSafety">—</span>
+          </button>
+          <button type="button" class="mode-card" id="modeCar">
+            <span class="mode-title">🚗 Везут родители</span>
+            <span class="mode-time" id="carTime">—</span>
+            <span class="mode-sub" id="carDist">—</span>
+            <span class="mode-safety muted">на машине</span>
+          </button>
+        </div>
+
+        <div class="leave-card hidden" id="leaveCard">
+          <span class="leave-icon">⏰</span>
+          <div class="leave-body">
+            <div class="leave-title" id="leaveTitle">—</div>
+            <div class="leave-sub" id="leaveSub">—</div>
+          </div>
+          <button type="button" class="link-btn" id="btnLessons">изменить</button>
+        </div>
+
+        <div class="safety-box" id="safetyBox">
+          <div class="safety-head">
+            <span class="score-ring" id="scoreRing">—</span>
+            <div>
+              <div class="safety-title" id="safetyTitle">—</div>
+              <div class="safety-sub" id="safetySub">—</div>
+            </div>
+          </div>
+          <ul class="reasons" id="reasons"></ul>
+          <div class="legend">
+            <span><i class="lg ok"></i>безопасно</span>
+            <span><i class="lg warn"></i>внимание</span>
+            <span><i class="lg bad"></i>опасно</span>
+          </div>
+        </div>
+
+        <div class="tools">
+          <button type="button" class="tool" id="btnSaveHome"><b>🏠</b>Мой дом</button>
+          <button type="button" class="tool" id="btnShare"><b>📤</b>Родителю</button>
+          <button type="button" class="tool" id="btnVoice"><b>🔈</b>Голос</button>
+          <button type="button" class="tool" id="btnSteps"><b>📋</b>Шаги</button>
+        </div>
+        <ol class="steps-list hidden" id="stepsList"></ol>
+        <p class="dest-confirm" id="destConfirm"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Режим навигатора -->
+  <div class="nav-top hidden" id="navTop">
+    <div class="maneuver" id="navIcon"></div>
+    <div class="nav-instr">
+      <div class="nav-dist" id="navDist">—</div>
+      <div class="nav-text" id="navText">—</div>
+      <div class="nav-then hidden" id="navThen"></div>
+    </div>
+  </div>
+
+  <div class="coach hidden" id="coach">
+    <div class="coach-icon" id="coachIcon">🚸</div>
+    <div>
+      <div class="coach-title" id="coachTitle">Впереди переход</div>
+      <div class="coach-text" id="coachText">Остановись. Посмотри налево и направо.</div>
+    </div>
+  </div>
+
+  <div class="nav-bottom hidden" id="navBottom">
+    <div class="nav-progress"><i id="navProgress"></i></div>
+    <div class="nav-bottom-row">
+      <div class="nav-eta">
+        <div class="eta-time" id="etaTime">—</div>
+        <div class="eta-sub" id="etaSub">—</div>
+      </div>
+      <button class="round-btn" id="navVoice" type="button" title="Голос">🔈</button>
+      <button class="round-btn" id="navOverview" type="button" title="Весь маршрут">⤢</button>
+      <button class="round-btn" id="navTell" type="button" title="Сообщить родителю">📤</button>
+      <button class="round-btn stop" id="navStop" type="button" title="Завершить">✕</button>
+    </div>
+    <div class="demo-badge hidden" id="demoBadge">🎬 Демо-проход по маршруту</div>
+  </div>
+
+  <!-- SOS -->
+  <div class="modal hidden" id="sosModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Нужна помощь?</h3>
+      <p class="modal-sub">Не бойся звонить — это для твоей безопасности.</p>
+      <a class="btn danger block" href="tel:112">📞 Позвонить 112</a>
+      <label class="field">
+        <span>Телефон родителя</span>
+        <input type="tel" id="sosParentPhone" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" />
+        <small>Номер останется на этом телефоне, пока приложение не удалят.</small>
+      </label>
+      <a class="btn secondary block" id="sosCallParent" href="#">📞 Позвонить родителю</a>
+      <button class="btn secondary block" id="sosSend" type="button">📍 Отправить родителю, где я</button>
+      <div class="safe-places" id="safePlaces"></div>
+      <button class="btn ghost block" data-close="sosModal" type="button">Закрыть</button>
+    </div>
+  </div>
+
+  <!-- Опасное место -->
+  <div class="modal hidden" id="hazardModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Что здесь опасно?</h3>
+      <p class="modal-sub">Отметку увидят все, кто открыл SafeWay. Потом она сама пропадёт.</p>
+      <div class="hazard-types" id="hazardTypes"></div>
+      <button class="btn ghost block" data-close="hazardModal" type="button">Отмена</button>
+    </div>
+  </div>
+
+  <!-- Настройки: уроки и родитель -->
+  <div class="modal hidden" id="settingsModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Мой день</h3>
+      <p class="modal-sub">SafeWay подскажет, когда выходить, чтобы не опоздать и не бежать через дорогу.</p>
+      <label class="field">
+        <span>Уроки начинаются в</span>
+        <input type="time" id="lessonTime" />
+      </label>
+      <label class="field">
+        <span>Хочу приходить заранее</span>
+        <select id="lessonBuffer">
+          <option value="5">за 5 минут</option>
+          <option value="10">за 10 минут</option>
+          <option value="15">за 15 минут</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Телефон родителя</span>
+        <input type="tel" id="parentPhone" inputmode="tel" autocomplete="tel" placeholder="+7 900 000-00-00" />
+        <small>Сохранится на этом телефоне, пока приложение не удалят.</small>
+      </label>
+      <button class="btn primary block" id="settingsSave" type="button">Сохранить</button>
+      <button class="btn ghost block" data-close="settingsModal" type="button">Отмена</button>
+    </div>
+  </div>
+
+  <!-- Пришли -->
+  <div class="modal hidden" id="arriveModal" role="dialog" aria-modal="true">
+    <div class="modal-card center">
+      <div class="arrive-star">⭐</div>
+      <h3>Ты на месте!</h3>
+      <p class="modal-sub" id="arriveText">+1 звезда безопасности</p>
+      <button class="btn primary block" id="arriveTell" type="button">📤 Сообщить родителю, что дошёл</button>
+      <button class="btn ghost block" data-close="arriveModal" type="button">Готово</button>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="folkModal" role="dialog" aria-modal="true" aria-labelledby="folkLocal">
+    <div class="modal-card folk-card">
+      <button class="folk-close" data-close="folkModal" type="button" aria-label="Закрыть">✕</button>
+      <div class="folk-photo" id="folkPhotoFrame">
+        <img id="folkPhoto" alt="" />
+        <div class="folk-fallback" id="folkFallback"></div>
+      </div>
+      <div class="folk-body">
+        <p class="kicker">Живое имя</p>
+        <h3 id="folkLocal"></h3>
+        <p class="modal-sub" id="folkOfficial"></p>
+        <p class="folk-address" id="folkAddress"></p>
+        <p class="folk-story" id="folkStory"></p>
+        <p class="folk-credit" id="folkCredit"></p>
+        <button class="btn primary block" id="folkGo" type="button">Построить маршрут сюда</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

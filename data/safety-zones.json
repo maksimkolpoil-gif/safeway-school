@@ -1,0 +1,23 @@
+{
+  "comment": "Проверенные вручную зоны. Переходы, дороги и мосты берутся из data/city-data.json (OpenStreetMap).",
+  "zones": [
+    {
+      "id": "school1-safe",
+      "name": "Зона у школы №1 (люди, охрана)",
+      "type": "safe",
+      "score": 4,
+      "lat": 47.52829,
+      "lon": 42.14161,
+      "radiusM": 150
+    },
+    {
+      "id": "vtitbid-safe",
+      "name": "Зона у ВТИТБиД",
+      "type": "safe",
+      "score": 4,
+      "lat": 47.51496,
+      "lon": 42.20874,
+      "radiusM": 150
+    }
+  ]
+}

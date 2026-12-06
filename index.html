@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>SafeWay School — безопасные маршруты для школьников</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <style>
+    body{font-family:Segoe UI,system-ui,sans-serif;background:#0b1220;color:#eef4ff;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+      background-image:radial-gradient(900px 500px at 10% -10%,#1f3b2c,transparent),radial-gradient(700px 400px at 100% 0%,#243018,transparent)}
+    .box{max-width:600px;width:100%;background:rgba(18,26,43,.96);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+    .logo{display:flex;gap:14px;align-items:center;margin-bottom:10px}
+    .logo img{width:56px;height:56px;border-radius:14px}
+    h1{margin:0;font-size:26px} h2{font-size:16px;margin:22px 0 8px}
+    p,li{color:#9aa8bf;line-height:1.5;margin:0 0 6px;font-size:14px}
+    ul{padding-left:18px;margin:0}
+    a.btn{display:block;margin-top:12px;padding:14px 16px;border-radius:14px;text-decoration:none;font-weight:700;text-align:center}
+    .a1{background:#2fbf71;color:#062214} .a2{background:rgba(255,255,255,.06);color:#eef4ff;border:1px solid rgba(255,255,255,.1)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px}
+    .card b{display:block;margin-bottom:4px;font-size:13px}
+    @media (max-width:520px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="logo">
+      <img src="icons/icon-192.png" alt="" />
+      <div>
+        <h1>SafeWay School</h1>
+        <p>Интерактивная карта безопасных маршрутов для школьников · Волгодонск</p>
+      </div>
+    </div>
+
+    <a class="btn a1" href="./map.html">Открыть приложение</a>
+    <a class="btn a2" href="./presentation.html">Открыть презентацию</a>
+
+    <h2>Что умеет</h2>
+    <div class="grid">
+      <div class="card"><b>Выбирает безопасный, а не быстрый путь</b>Сравнивает до 5 вариантов и проверяет переходы, мосты и крупные дороги по данным OpenStreetMap.</div>
+      <div class="card"><b>Объясняет оценку</b>Балл 0–100, цвет каждого участка и список: где светофор, где нет перехода, где идти внимательно.</div>
+      <div class="card"><b>Навигатор-помощник</b>Ведёт по шагам голосом и перед каждым переходом подсказывает, как перейти дорогу правильно.</div>
+      <div class="card"><b>«Во сколько выходить»</b>Знает время начала уроков и говорит, когда выйти, чтобы не опоздать и не бежать через дорогу.</div>
+      <div class="card"><b>Связь с родителями</b>SOS, звонок 112, «я вышел» и «я дошёл» одной кнопкой. Родитель по ссылке видит, где ребёнок.</div>
+      <div class="card"><b>Звёзды и общие отметки</b>За пройденный маршрут — звезда. Опасное место видят все, кто открыл карту, и маршрут его учитывает. Отметка сама пропадает.</div>
+      <div class="card"><b>Живые имена</b>На той же карте второй слой: народные названия Волгодонска. Набережка, Курчатник, Комса и другие места открываются меткой.</div>
+    </div>
+
+    <h2>Чем отличается от обычных навигаторов</h2>
+    <ul>
+      <li>Навигаторы ищут самый быстрый путь. SafeWay ищет самый безопасный для ребёнка и может выбрать путь чуть длиннее.</li>
+      <li>Обычный навигатор выбирает более быстрый путь. SafeWay сравнивает пешие варианты и прямо показывает, где переход, где его нет и где быть внимательнее.</li>
+      <li>SafeWay сделан для школьника: учит переходить дорогу, помнит расписание и связывает с родителями.</li>
+    </ul>
+
+    <h2>Как установить на телефон</h2>
+    <ul>
+      <li><b>Android (Chrome):</b> откройте приложение → кнопка ⤓ вверху или меню ⋮ → «Установить приложение».</li>
+      <li><b>iPhone (Safari):</b> откройте приложение → «Поделиться» → «На экран Домой».</li>
+      <li>После установки SafeWay открывается с иконки, как обычное приложение, на весь экран.</li>
+    </ul>
+  </div>
+</body>
+</html>
