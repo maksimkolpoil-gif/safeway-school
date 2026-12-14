@@ -1,4 +1,4 @@
-const VERSION = "safeway-v13";
+const VERSION = "safeway-v21";
 const SHELL = [
   "./index.html",
   "./map.html",
@@ -11,6 +11,7 @@ const SHELL = [
   "./js/nav.js",
   "./js/hazard-board.js",
   "./js/family-db.js",
+  "./js/desk.js",
   "./data/places.json",
   "./data/folk-places.json",
   "./data/safety-zones.json",
@@ -61,6 +62,12 @@ self.addEventListener("fetch", (e) => {
         }
       })
     );
+    return;
+  }
+
+  // Фото мест запрашиваются заново: кэш не должен оставлять пустой ответ.
+  if (url.origin === location.origin && url.pathname.startsWith("/api/")) {
+    e.respondWith(fetch(req));
     return;
   }
 

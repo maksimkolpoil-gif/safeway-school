@@ -114,19 +114,24 @@ async function valhallaFoot(points, ms = 8000) {
     }),
   });
   const trip = data.trip;
-  const leg = trip?.legs?.[0];
-  if (!leg?.shape) throw new Error(data.error || "Маршрут не найден");
-  const coordinates = decodePolyline(leg.shape, 6);
-  const steps = (leg.maneuvers || []).map((m) => {
-    const [type, modifier] = VALHALLA_TYPE[m.type] || ["notification", ""];
-    const at = coordinates[Math.min(m.begin_shape_index || 0, coordinates.length - 1)] || coordinates[0];
-    return {
-      distance: Math.round((m.length || 0) * 1000),
-      name: "",
-      instruction: cleanInstruction(m.instruction),
-      maneuver: { type, modifier, location: at },
-    };
-  });
+  const legs = trip?.legs || [];
+  if (!legs.length || !legs[0]?.shape) throw new Error(data.error || "Маршрут не найден");
+  const coordinates = [];
+  const steps = [];
+  for (const leg of legs) {
+    const part = decodePolyline(leg.shape, 6);
+    coordinates.push(...part);
+    for (const m of leg.maneuvers || []) {
+      const [type, modifier] = VALHALLA_TYPE[m.type] || ["notification", ""];
+      const at = part[Math.min(m.begin_shape_index || 0, Math.max(part.length - 1, 0))] || part[0];
+      steps.push({
+        distance: Math.round((m.length || 0) * 1000),
+        name: "",
+        instruction: cleanInstruction(m.instruction),
+        maneuver: { type, modifier, location: at },
+      });
+    }
+  }
   return {
     distance: Math.round((trip.summary?.length || 0) * 1000),
     duration: trip.summary?.time || 0,
@@ -229,6 +234,20 @@ export async function buildWalkAlternatives(from, to, ctx, directRaw) {
 export function rescoreWalk(option, ctx) {
   option.safety = analyzeRoute(option, ctx);
   return option;
+}
+
+export async function buildWalkThrough(points, ctx) {
+  const route = await footRoute(points);
+  return { ...rankOptions([route], ctx), raw: route };
+}
+
+export async function buildDriveThrough(points) {
+  try {
+    const route = await Promise.any(CAR_URLS.map((u) => osrm(u, points, 8000)));
+    return pack(route, "car");
+  } catch {
+    return null;
+  }
 }
 
 export async function buildDrivingRoute(from, to) {

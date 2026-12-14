@@ -586,11 +586,23 @@ body.sheet-open .legend-card { display: none; }
 .folk-close { position: absolute; top: 10px; right: 10px; z-index: 2; width: 36px; height: 36px; border: none; border-radius: 50%; background: rgba(8, 16, 28, .72); color: #fff; font-size: 18px; cursor: pointer; }
 .folk-photo { position: relative; height: 210px; background: #123; }
 .folk-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.folk-photo img[hidden] { display: none !important; }
 .folk-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 34px; font-weight: 800; color: #102014; line-height: 1.05; }
+.folk-fallback[hidden] { display: none !important; }
 .folk-body { padding: 16px 18px 18px; }
 .folk-address { margin: 0; font-weight: 700; }
 .folk-story { margin: 8px 0 0; line-height: 1.4; color: var(--text); }
 .folk-credit { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.origin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.stop-list { display: grid; gap: 6px; margin-top: 8px; }
+.stop-row, .route-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.stop-row button, .route-row button { border: none; background: transparent; color: var(--muted); cursor: pointer; }
+.saved-routes { margin-top: 8px; }
+.route-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.desk-card { max-height: min(78vh, 640px); overflow: auto; }
+.desk-card h3 { margin-top: 0; }
+.desk-list { display: grid; gap: 8px; margin: 10px 0; }
+textarea { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: inherit; padding: 10px; font: inherit; box-sizing: border-box; }
 .folk-popup { border-left: 4px solid var(--folk, #efc56a); padding-left: 8px; }
 .folk-popup .local { font-weight: 800; font-size: 16px; }
 .folk-popup .official { margin-top: 4px; color: #5c6b80; }

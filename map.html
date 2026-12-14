@@ -32,6 +32,7 @@
       <button class="icon-btn" id="btnFolk" type="button" title="Живые имена">🏷</button>
       <button class="icon-btn" id="btnReport" type="button" title="Отметить опасное место">⚠</button>
       <button class="icon-btn" id="btnLocate" type="button" title="Где я">◎</button>
+      <button class="icon-btn" id="btnDesk" type="button" title="Кабинет">👤</button>
       <button class="icon-btn" id="btnDemo" type="button" title="Демо: Старый город Волгодонска">▶</button>
       <button class="icon-btn sos" id="btnSos" type="button" title="SOS">SOS</button>
     </div>
@@ -53,6 +54,7 @@
     <div class="legend-head"><b>🏷 Живые имена</b><button type="button" id="folkLegendClose" title="Скрыть легенду">✕</button></div>
     <div class="legend-row"><i class="lg-folk"></i>народное название места</div>
     <p class="legend-note">Нажмите метку: откроется окно с фотографией и историей места.</p>
+    <button type="button" class="chip" id="btnAddFolk">Добавить метку</button>
   </div>
 
   <!-- Свёрнутое состояние: плашка внизу -->
@@ -77,9 +79,13 @@
         <div class="where-row">
           <span class="dot from"></span>
           <div class="where-body">
-            <div class="label">Я сейчас</div>
+            <div class="label">Пункт А · я сейчас</div>
             <div class="current-address" id="currentAddress">Ловлю GPS…</div>
             <div class="gps-meta" id="gpsMeta">разрешите геолокацию</div>
+            <div class="origin-actions">
+              <button type="button" class="chip" id="btnChangeOrigin">Изменить пункт А</button>
+              <button type="button" class="chip" id="btnMyOrigin">Моё местоположение</button>
+            </div>
           </div>
         </div>
         <div class="where-line"></div>
@@ -94,8 +100,11 @@
           </div>
         </div>
       </div>
+      <div class="stop-list" id="stopList"></div>
+      <button type="button" class="chip" id="btnAddStop">+ Ещё точка</button>
 
       <div class="quick" id="quick"></div>
+      <div class="saved-routes" id="savedRoutes"></div>
 
       <div class="actions">
         <button class="btn secondary" id="btnRoute" type="button" disabled>Построить</button>
@@ -146,6 +155,7 @@
         </div>
 
         <div class="tools">
+          <button type="button" class="tool" id="btnSaveRoute"><b>💾</b>Сохранить</button>
           <button type="button" class="tool" id="btnSaveHome"><b>🏠</b>Мой дом</button>
           <button type="button" class="tool" id="btnShare"><b>📤</b>Родителю</button>
           <button type="button" class="tool" id="btnVoice"><b>🔈</b>Голос</button>
@@ -272,6 +282,28 @@
         <p class="folk-credit" id="folkCredit"></p>
         <button class="btn primary block" id="folkGo" type="button">Построить маршрут сюда</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="deskModal" role="dialog" aria-modal="true">
+    <div class="modal-card desk-card" id="deskBody"></div>
+  </div>
+
+  <div class="modal hidden" id="folkFormModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3>Новая метка</h3>
+      <p class="modal-sub">Ищем фотографию именно этого места. Если база карт его не знает, добавьте свою.</p>
+      <div class="folk-photo" id="folkFormFrame">
+        <img id="folkFormPhoto" alt="" hidden />
+        <div class="folk-fallback" id="folkFormStatus">Ищем фотографию этого места…</div>
+      </div>
+      <label class="field"><span>Как называют</span><input id="folkLocalInput" type="text" placeholder="Например, Курчатник" /></label>
+      <label class="field"><span>Официальное имя</span><input id="folkOfficialInput" type="text" placeholder="Проспект, школа, парк" /></label>
+      <label class="field"><span>Адрес</span><input id="folkAddressInput" type="text" /></label>
+      <label class="field"><span>История</span><textarea id="folkStoryInput" rows="3" placeholder="Почему место так называют"></textarea></label>
+      <label class="field"><span>Своё фото места</span><input id="folkOwnPhoto" type="file" accept="image/*" /></label>
+      <button class="btn primary block" id="folkFormSave" type="button">Поставить метку</button>
+      <button class="btn ghost block" data-close="folkFormModal" type="button">Отмена</button>
     </div>
   </div>
 

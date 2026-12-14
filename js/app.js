@@ -1,9 +1,24 @@
 import { createGeoTracker, createCompass, accuracyLabel } from "./geo.js";
 import { loadCityData } from "./citydata.js";
-import { buildDirectWalk, buildWalkAlternatives, buildDrivingRoute, rescoreWalk } from "./routing.js";
+import { buildDirectWalk, buildWalkAlternatives, buildDrivingRoute, buildWalkThrough, buildDriveThrough, rescoreWalk } from "./routing.js";
 import { haversine, isNight } from "./safety.js";
 import { hazardTtlMs, normalizeMark, duplicateMark, fetchMarks, changeMarks } from "./hazard-board.js";
 import { readParentPhone, writeParentPhone } from "./family-db.js";
+import {
+  ensureAccounts,
+  currentUser,
+  registerUser,
+  loginUser,
+  logoutUser,
+  loadRoutes,
+  saveRouteRecord,
+  updateRoute,
+  deleteRoute,
+  loadFolkAdded,
+  addFolkMark,
+  setFolkStatus,
+  hazardReportHtml,
+} from "./desk.js";
 import { prepareNavigation, trackPosition, pointAt, passedLine, maneuverSvg } from "./nav.js";
 
 const NOMINATIM = "https://nominatim.openstreetmap.org";
@@ -82,7 +97,8 @@ const els = {};
   "coachTitle", "coachText", "navBottom", "navProgress", "etaTime", "etaSub", "navVoice", "navOverview",
   "navTell", "navStop", "demoBadge", "sosModal", "sosCallParent", "sosSend", "hazardModal", "hazardTypes",
   "settingsModal", "lessonTime", "lessonBuffer", "parentPhone", "sosParentPhone", "settingsSave", "arriveModal", "arriveText",
-  "arriveTell", "toast", "btnLayer", "layerLegend", "btnFolk", "folkLegend", "folkModal", "safePlaces",
+  "arriveTell", "toast", "btnLayer", "layerLegend", "btnFolk", "folkLegend", "folkModal",
+  "btnDesk", "deskModal", "btnChangeOrigin", "btnMyOrigin", "btnAddStop", "stopList", "savedRoutes", "btnSaveRoute", "btnAddFolk", "safePlaces",
 ].forEach((id) => (els[id] = $(id)));
 
 const store = {
@@ -158,6 +174,13 @@ const state = {
   folkOn: store.get("sw_folk", true),
   folkPlaces: [],
   folkLayer: null,
+  originCustom: null,
+  originMarker: null,
+  stops: [],
+  stopMarkers: null,
+  pickTarget: null,
+  pendingFolkPoint: null,
+  account: null,
 };
 
 /* ================= утилиты ================= */
@@ -207,9 +230,22 @@ function appUrl(params) {
 const hasBuiltRoute = () => !!(state.walkRoute || state.carRoute);
 const safetyCtx = () => ({ city: state.city, zones: state.zones, hazards: state.hazards, night: isNight() });
 
+function routeOrigin() {
+  if (state.originCustom) return state.originCustom;
+  if (!state.userPos) return null;
+  return { lat: state.userPos.lat, lon: state.userPos.lon, label: els.currentAddress?.textContent || "Моё местоположение" };
+}
+
+function routePoints() {
+  const from = routeOrigin();
+  if (!from || !state.destPos) return null;
+  return [from, ...state.stops, state.destPos];
+}
+
 function updateRouteButton() {
   const hasText = els.destination.value.trim().length >= 2;
-  els.btnRoute.disabled = state.building || !state.userPos || (!state.destPos && !hasText);
+  const picking = state.pickTarget === "origin" || state.pickTarget === "folk";
+  els.btnRoute.disabled = state.building || (picking ? !hasText : !routeOrigin() || (!state.destPos && !hasText));
   els.btnNav.disabled = !hasBuiltRoute() || state.building;
 }
 
@@ -300,7 +336,9 @@ async function loadData() {
   state.places = places;
   state.zones = safety.zones || [];
   state.city = city;
-  state.folkPlaces = Array.isArray(folk.places) ? folk.places : [];
+  const baseFolk = Array.isArray(folk.places) ? folk.places : [];
+  const added = loadFolkAdded().filter((m) => m.status !== "rejected");
+  state.folkPlaces = [...baseFolk, ...added];
 }
 
 const USER_DOT = '<div class="user-dot"><div class="user-cone"></div><span class="user-core"></span></div>';
@@ -386,7 +424,18 @@ function initMap() {
     state.followUser = false;
     if (state.navigating) els.navOverview.textContent = "◎";
   });
+  state.originMarker = L.marker(center, {
+    opacity: 0,
+    zIndexOffset: 900,
+    icon: L.divIcon({ className: "", html: '<div class="folk-dot" style="--folk:#4b9bff"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }),
+  }).addTo(state.map);
+  state.stopMarkers = L.layerGroup().addTo(state.map);
+
   state.map.on("click", (e) => {
+    if (state.pickTarget) {
+      pickOnMap(e.latlng.lat, e.latlng.lng);
+      return;
+    }
     if (state.reportMode) {
       state.pendingHazard = { lat: e.latlng.lat, lon: e.latlng.lng };
       toggleReportMode(false);
@@ -525,7 +574,7 @@ function drawFolkLayer() {
       zIndexOffset: 700,
       icon: L.divIcon({
         className: "folk-icon",
-        html: `<div class="folk-mark" style="--folk:${accent};--d:${(state.folkPlaces.indexOf(place) % 8) * 0.18}s"><span class="folk-ring"></span><span class="folk-ring late"></span><span class="folk-dot"></span><span class="folk-name">${escapeHtml(place.local)}</span></div>`,
+        html: `<div class="folk-mark" style="--folk:${accent};--d:${(state.folkPlaces.indexOf(place) % 8) * 0.18}s"><span class="folk-ring"></span><span class="folk-ring late"></span><span class="folk-dot"></span><span class="folk-name">${escapeHtml(place.local)}${place.status === "pending" ? " · на проверке" : ""}</span></div>`,
         iconSize: [180, 32],
         iconAnchor: [8, 16],
       }),
@@ -538,22 +587,181 @@ function drawFolkLayer() {
   }
 }
 
-function openFolkPlace(place) {
-  const photo = $("folkPhoto");
-  const frame = $("folkPhotoFrame");
-  const fallback = $("folkFallback");
-  frame.style.background = place.accent || "#efc56a";
-  if (place.photo) {
-    photo.hidden = false;
-    photo.src = place.photo;
-    photo.alt = place.local;
-    fallback.hidden = true;
-  } else {
+const placePhotoCache = new Map();
+const photoJobs = new WeakMap();
+
+function badPlacePhoto(title) {
+  return /logo|герб|флаг|flag|coat|схем|maggot|insect|argentina|scrapyard|fire at|портрет|selfie|селфи|\.svg|\.pdf|\.ogg/i.test(title || "");
+}
+
+function placeWords(place) {
+  const stop = new Set(["улица", "город", "городской", "округ", "волгодонск", "район", "микрорайон", "область", "ростовская", "переулок", "проспект", "площадь", "набережная", "дом"]);
+  return [...new Set(String([place.local, place.official, place.address].filter(Boolean).join(" "))
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .split(/[^a-zа-я0-9]+/i)
+    .filter((word) => word.length >= 5 && !stop.has(word)))].slice(0, 4);
+}
+
+function titleHasWord(title, words) {
+  const text = String(title || "").toLowerCase().replace(/ё/g, "е");
+  return words.some((word) => text.includes(word));
+}
+
+async function commonsPhotos(lat, lon, radius) {
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.searchParams.set("action", "query");
+  url.searchParams.set("list", "geosearch");
+  url.searchParams.set("gscoord", `${lat}|${lon}`);
+  url.searchParams.set("gsradius", String(radius));
+  url.searchParams.set("gslimit", "8");
+  url.searchParams.set("gsnamespace", "6");
+  url.searchParams.set("format", "json");
+  url.searchParams.set("origin", "*");
+  const data = await fetchJsonTimeout(url.toString(), 6000);
+  const near = (data.query?.geosearch || []).filter((item) => !badPlacePhoto(item.title));
+  if (!near.length) return [];
+  const infoUrl = new URL("https://commons.wikimedia.org/w/api.php");
+  infoUrl.searchParams.set("action", "query");
+  infoUrl.searchParams.set("titles", near.map((item) => item.title).join("|"));
+  infoUrl.searchParams.set("prop", "imageinfo");
+  infoUrl.searchParams.set("iiprop", "url|mime");
+  infoUrl.searchParams.set("iiurlwidth", "1000");
+  infoUrl.searchParams.set("format", "json");
+  infoUrl.searchParams.set("origin", "*");
+  const info = await fetchJsonTimeout(infoUrl.toString(), 6000);
+  const thumbs = new Map();
+  Object.values(info.query?.pages || {}).forEach((page) => {
+    const file = page.imageinfo?.[0];
+    if (!file || !String(file.mime || "").startsWith("image/") || file.mime === "image/svg+xml") return;
+    thumbs.set(page.title, file.thumburl || file.url);
+  });
+  return near
+    .map((item) => ({ src: thumbs.get(item.title), dist: item.dist, title: item.title }))
+    .filter((item) => item.src);
+}
+
+async function thumbsForTitles(titles) {
+  if (!titles.length) return [];
+  const infoUrl = new URL("https://commons.wikimedia.org/w/api.php");
+  infoUrl.searchParams.set("action", "query");
+  infoUrl.searchParams.set("titles", titles.join("|"));
+  infoUrl.searchParams.set("prop", "imageinfo");
+  infoUrl.searchParams.set("iiprop", "url|mime");
+  infoUrl.searchParams.set("iiurlwidth", "1000");
+  infoUrl.searchParams.set("format", "json");
+  infoUrl.searchParams.set("origin", "*");
+  const info = await fetchJsonTimeout(infoUrl.toString(), 6000);
+  return Object.values(info.query?.pages || {})
+    .map((page) => {
+      const file = page.imageinfo?.[0];
+      if (!file || !String(file.mime || "").startsWith("image/") || file.mime === "image/svg+xml") return null;
+      if (badPlacePhoto(page.title)) return null;
+      return { src: file.thumburl || file.url, title: page.title, dist: 0 };
+    })
+    .filter(Boolean);
+}
+
+async function organizationPhoto(lat, lon, place) {
+  const q = [place.local, place.official, place.address].filter(Boolean).join(" ");
+  const url = `/api/place-photo?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&q=${encodeURIComponent(q)}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data?.src ? { src: data.src, dist: data.dist || 0, title: data.title || "" } : null;
+}
+
+async function findPlacePhoto(lat, lon, place = {}) {
+  const words = placeWords(place);
+  const key = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}:${words.join(",")}`;
+  if (placePhotoCache.has(key)) return placePhotoCache.get(key);
+  let found = null;
+  try {
+    found = await organizationPhoto(lat, lon, place);
+  } catch {
+    found = null;
+  }
+  if (found) placePhotoCache.set(key, found);
+  return found;
+}
+
+function displayPhotoSrc(src) {
+  try {
+    const url = new URL(src, location.href);
+    if (url.hostname === "avatars.mds.yandex.net" && url.pathname.startsWith("/get-altay/")) {
+      return `/api/place-image?src=${encodeURIComponent(url.toString())}`;
+    }
+  } catch {
+    /* адрес фото остаётся как есть */
+  }
+  return src;
+}
+
+function localPlacePhoto(place) {
+  const src = place.photo || "";
+  if (!src || /^https?:/i.test(src) || src.startsWith("data:image/")) return null;
+  const credit = String(place.credit || "").toLowerCase().replace(/ё/g, "е");
+  const words = placeWords(place);
+  if (!words.some((word) => credit.includes(word))) return null;
+  return { src, dist: 0, title: place.credit || "" };
+}
+
+function showFoundPhoto(photo, fallback, credit, place, found) {
+  photo.alt = place.local || "Место";
+  if (!found?.src) {
     photo.hidden = true;
     photo.removeAttribute("src");
     fallback.hidden = false;
-    fallback.textContent = place.local;
+    fallback.textContent = place.local || "Фотографии рядом нет";
+    if (credit) credit.textContent = "Фотографии именно этого места в базе карт нет. Можно добавить свою.";
+    return;
   }
+  fallback.hidden = false;
+  fallback.textContent = "Загружаем фотографию…";
+  photo.hidden = true;
+  photo.onload = () => {
+    photo.hidden = false;
+    fallback.hidden = true;
+  };
+  photo.onerror = () => {
+    if (photo.dataset.tried !== "direct" && found.src && photo.src !== found.src) {
+      photo.dataset.tried = "direct";
+      photo.referrerPolicy = "no-referrer";
+      photo.src = found.src;
+      return;
+    }
+    photo.hidden = true;
+    fallback.hidden = false;
+    fallback.textContent = place.local || "Фотография не открылась";
+  };
+  delete photo.dataset.tried;
+  photo.referrerPolicy = "no-referrer";
+  photo.src = displayPhotoSrc(found.src);
+  if (credit) {
+    credit.textContent = found.title ? `Фото: ${found.title}` : "Фотография этого места из Яндекс Карт";
+  }
+}
+
+async function fillPlacePhoto(photo, fallback, credit, place) {
+  const job = (photoJobs.get(photo) || 0) + 1;
+  photoJobs.set(photo, job);
+  const [lat, lon] = place.coords || [];
+  fallback.hidden = false;
+  fallback.textContent = "Ищем фотографию этого места…";
+  photo.hidden = true;
+  const saved = place.photo && (/^https?:/i.test(place.photo) || place.photo.startsWith("data:image/")) ? { src: place.photo, dist: 0, title: place.credit || "" } : null;
+  let found = saved;
+  if (!found && Number.isFinite(lat) && Number.isFinite(lon)) found = await findPlacePhoto(lat, lon, place);
+  if (!found) found = localPlacePhoto(place);
+  if (photoJobs.get(photo) !== job) return { stale: true };
+  showFoundPhoto(photo, fallback, credit, place, found);
+  return found;
+}
+
+function openFolkPlace(place) {
+  const frame = $("folkPhotoFrame");
+  frame.style.background = place.accent || "#efc56a";
+  fillPlacePhoto($("folkPhoto"), $("folkFallback"), $("folkCredit"), place);
   $("folkLocal").textContent = place.local;
   $("folkOfficial").textContent = place.official || "";
   $("folkAddress").textContent = place.address || "";
@@ -561,7 +769,6 @@ function openFolkPlace(place) {
   const storyEl = $("folkStory");
   storyEl.hidden = !story;
   storyEl.textContent = story;
-  $("folkCredit").textContent = place.credit ? `Фото: ${place.credit}` : "";
   $("folkGo").onclick = () => {
     closeModal(els.folkModal);
     goTo({ lat: place.coords[0], lon: place.coords[1], label: `${place.local}, ${place.address}` });
@@ -674,6 +881,10 @@ function renderQuick() {
     els.quick.appendChild(b);
   };
 
+  loadRoutes()
+    .filter((route) => route.favorite)
+    .slice(0, 3)
+    .forEach((route) => add(`★ ${route.name}`, "", () => restoreRoute(route)));
   add(state.home ? "🏠 Домой" : "🏠 Дом не задан", "home", () => {
     if (!state.home) {
       toast("Постройте маршрут до дома и нажмите «Мой дом»");
@@ -760,7 +971,7 @@ function aliasPlaces(query) {
     const d = state.places.destinations.find((x) => x.id === id);
     return d ? [{ display_name: `${d.name}, ${d.address}`, lat: String(d.lat), lon: String(d.lon) }] : null;
   };
-  if (/втит|техникум|vtit/.test(q)) return pick("vtitbid");
+  if (/втит|техникум|vtit|пту|училище/.test(q)) return pick("vtitbid");
   if (/школа\s*№?\s*1\b|school 1/.test(q)) return pick("school-1");
   if (state.home && /^(дом|домой)$/.test(q)) {
     return [{ display_name: state.home.label, lat: String(state.home.lat), lon: String(state.home.lon) }];
@@ -857,7 +1068,7 @@ function showSuggestions(items) {
     const parts = item.display_name.split(",").map((s) => s.trim()).filter(Boolean);
     const head = parts[0] && parts[0].length < 5 && parts[1] ? `${parts[1]}, ${parts[0]}` : parts[0] || item.display_name;
     li.innerHTML = `<div>${escapeHtml(head)}</div><small>${escapeHtml(item.display_name)}</small>`;
-    li.addEventListener("click", () => goTo({ lat: Number(item.lat), lon: Number(item.lon), label: item.display_name }));
+    li.addEventListener("click", () => applyPickedPlace({ lat: Number(item.lat), lon: Number(item.lon), label: item.display_name }));
     els.suggestions.appendChild(li);
   });
   els.suggestions.classList.add("open");
@@ -881,6 +1092,11 @@ async function ensureDestinationFromInput() {
 /* ================= позиция ================= */
 
 function updateGpsMeta(accuracy) {
+  if (state.originCustom) {
+    els.gpsMeta.textContent = "пункт А изменён, это не GPS";
+    els.gpsMeta.className = "gps-meta";
+    return;
+  }
   if (state.demo) {
     els.gpsMeta.textContent = "демо-режим";
     els.gpsMeta.className = "gps-meta";
@@ -931,13 +1147,443 @@ function setDestination({ lat, lon, label }) {
   state.destPos = { lat, lon, label };
   state.destMarker.setLatLng([lat, lon]).setOpacity(1);
   updateRouteButton();
+  drawStopMarkers();
+}
+
+function drawStopMarkers() {
+  if (!state.stopMarkers) return;
+  state.stopMarkers.clearLayers();
+  state.stops.forEach((stop, index) => {
+    L.marker([stop.lat, stop.lon], {
+      icon: L.divIcon({
+        className: "folk-icon",
+        html: `<div class="folk-name">${index + 1}. ${escapeHtml(stop.label)}</div>`,
+        iconSize: [140, 24],
+        iconAnchor: [0, 12],
+      }),
+    }).addTo(state.stopMarkers);
+  });
+}
+
+function renderStops() {
+  if (!els.stopList) return;
+  els.stopList.innerHTML = "";
+  state.stops.forEach((stop, index) => {
+    const row = document.createElement("div");
+    row.className = "stop-row";
+    row.innerHTML = `<span>${index + 1}. ${escapeHtml(stop.label)}</span>`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "✕";
+    remove.addEventListener("click", () => {
+      state.stops.splice(index, 1);
+      renderStops();
+      if (state.destPos) buildRoute();
+    });
+    row.appendChild(remove);
+    els.stopList.appendChild(row);
+  });
+  drawStopMarkers();
+}
+
+function setCustomOrigin(point) {
+  state.originCustom = point;
+  state.originMarker.setLatLng([point.lat, point.lon]).setOpacity(1);
+  els.currentAddress.textContent = point.label;
+  els.gpsMeta.textContent = "пункт А изменён, это не GPS";
+  toast("Пункт А изменён");
+  if (state.destPos) buildRoute();
+}
+
+function useMyLocationAsOrigin() {
+  state.originCustom = null;
+  state.originMarker.setOpacity(0);
+  refreshCurrentAddress();
+  toast("Пункт А снова ваше местоположение");
+  if (state.userPos) state.map.setView([state.userPos.lat, state.userPos.lon], Math.max(state.map.getZoom(), 15));
+  if (state.destPos) buildRoute();
+}
+
+function nearestNamedPlace(lat, lon) {
+  let best = null;
+  let bestD = 80;
+  const consider = (name, address, plat, plon) => {
+    if (!name || !Number.isFinite(Number(plat)) || !Number.isFinite(Number(plon))) return;
+    const dist = haversine({ lat, lon }, { lat: Number(plat), lon: Number(plon) });
+    if (dist < bestD) {
+      best = { name, address: address || "", dist };
+      bestD = dist;
+    }
+  };
+  for (const d of state.places?.destinations || []) consider(d.name, d.address, d.lat, d.lon);
+  const kinds = new Set(["school", "college", "university", "kindergarten", "hospital", "clinic", "pharmacy", "library", "theatre", "cinema", "museum"]);
+  for (const p of state.city?.raw?.pois || []) {
+    if (!kinds.has(p.type)) continue;
+    consider(p.name, "", p.lat, p.lon);
+  }
+  return best;
+}
+
+function rememberFolkPhoto(found) {
+  if (found?.stale || state.pendingFolkPhoto?.own) return;
+  state.pendingFolkPhoto = found?.src ? found : null;
+}
+
+function folkFormPlace() {
+  const point = state.pendingFolkPoint;
+  if (!point) return null;
+  return {
+    local: $("folkLocalInput").value.trim(),
+    official: $("folkOfficialInput").value.trim(),
+    address: $("folkAddressInput").value.trim() || point.label,
+    coords: [point.lat, point.lon],
+  };
+}
+
+function refreshFolkFormPhoto() {
+  const place = folkFormPlace();
+  if (!place || state.pendingFolkPhoto?.own || $("folkFormModal").classList.contains("hidden")) return;
+  fillPlacePhoto($("folkFormPhoto"), $("folkFormStatus"), null, place).then(rememberFolkPhoto);
+}
+
+function restoreSearchField() {
+  els.destination.value = state.destPos?.label || "";
+}
+
+function cancelAddressSearch() {
+  clearTimeout(state.searchTimer);
+  searchGen += 1;
+  els.suggestions.classList.remove("open");
+}
+
+async function acceptTypedPick() {
+  const text = els.destination.value.trim();
+  if (text.length < 2) {
+    toast("Введите место или нажмите его на карте");
+    return;
+  }
+  try {
+    const items = await searchAddress(text);
+    if (!items.length) {
+      toast("Место не найдено");
+      return;
+    }
+    const best = items[0];
+    applyPickedPlace({ lat: Number(best.lat), lon: Number(best.lon), label: best.display_name });
+  } catch (err) {
+    toast(err.message || "Место не найдено");
+  }
+}
+
+function applyPickedPlace(place, target = state.pickTarget) {
+  const point = { lat: Number(place.lat), lon: Number(place.lon), label: place.label || place.display_name || "Точка" };
+  cancelAddressSearch();
+  if (target === "origin") {
+    state.pickTarget = null;
+    restoreSearchField();
+    setCustomOrigin(point);
+    return;
+  }
+  if (target === "folk") {
+    state.pickTarget = null;
+    state.pendingFolkPoint = point;
+    state.pendingFolkPhoto = null;
+    const known = nearestNamedPlace(point.lat, point.lon);
+    $("folkAddressInput").value = known?.address || point.label;
+    $("folkOfficialInput").value = known?.name || point.label;
+    openModal($("folkFormModal"));
+    const own = $("folkOwnPhoto");
+    if (own) own.value = "";
+    restoreSearchField();
+    refreshFolkFormPhoto();
+    return;
+  }
+  state.pickTarget = null;
+  goTo(point);
+}
+
+async function pickOnMap(lat, lon) {
+  const target = state.pickTarget;
+  let label = "Точка на карте";
+  try {
+    label = await reverseGeocode(lat, lon);
+  } catch {
+    /* координаты остаются подписью */
+  }
+  applyPickedPlace({ lat, lon, label }, target);
+}
+
+function beginExtraStop() {
+  if (!state.destPos) {
+    toast("Сначала выберите первую точку");
+    els.destination.focus();
+    return;
+  }
+  state.stops.push({ ...state.destPos });
+  state.destPos = null;
+  state.destMarker.setOpacity(0);
+  els.destination.value = "";
+  state.pickTarget = "stop";
+  renderStops();
+  toast("Выберите следующую точку поиском или на карте");
+  openSheet();
+}
+
+function renderSavedRoutes() {
+  if (!els.savedRoutes) return;
+  const routes = loadRoutes();
+  els.savedRoutes.innerHTML = "";
+  if (!routes.length) return;
+  const title = document.createElement("div");
+  title.className = "safe-title";
+  title.textContent = "Сохранённые маршруты";
+  els.savedRoutes.appendChild(title);
+  routes.slice(0, 6).forEach((route) => {
+    const row = document.createElement("div");
+    row.className = "route-row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = `${route.favorite ? "★ " : ""}${route.name}`;
+    open.addEventListener("click", () => restoreRoute(route));
+    const star = document.createElement("button");
+    star.type = "button";
+    star.textContent = route.favorite ? "★" : "☆";
+    star.addEventListener("click", () => {
+      updateRoute(route.id, { favorite: !route.favorite });
+      renderSavedRoutes();
+      renderQuick();
+    });
+    row.append(open, star);
+    els.savedRoutes.appendChild(row);
+  });
+}
+
+function restoreRoute(route) {
+  state.stops = route.stops.slice(0, -1);
+  const last = route.stops[route.stops.length - 1];
+  if (route.origin) setCustomOrigin(route.origin);
+  renderStops();
+  goTo(last);
+}
+
+function saveCurrentRoute() {
+  if (!state.destPos || !routeOrigin()) {
+    toast("Сначала постройте маршрут");
+    return;
+  }
+  const name = window.prompt("Как назвать маршрут?", state.destPos.label);
+  if (!name) return;
+  const user = currentUser();
+  saveRouteRecord({
+    id: crypto.randomUUID(),
+    name: name.trim(),
+    created: Date.now(),
+    favorite: false,
+    owner: user?.login || "гость",
+    origin: routeOrigin(),
+    stops: [...state.stops, state.destPos],
+  });
+  renderSavedRoutes();
+  toast("Маршрут сохранён на этом телефоне");
+}
+
+function saveFolkForm() {
+  const point = state.pendingFolkPoint;
+  const local = $("folkLocalInput").value.trim();
+  if (!point || !local) {
+    toast("Нужны точка и народное имя");
+    return;
+  }
+  const user = currentUser();
+  const mark = {
+    id: crypto.randomUUID(),
+    local,
+    official: $("folkOfficialInput").value.trim() || point.label,
+    address: $("folkAddressInput").value.trim() || point.label,
+    story: $("folkStoryInput").value.trim(),
+    coords: [point.lat, point.lon],
+    photo: state.pendingFolkPhoto?.src || "",
+    photoDist: state.pendingFolkPhoto?.dist || 0,
+    accent: "#efc56a",
+    status: "pending",
+    author: user?.login || "гость",
+  };
+  addFolkMark(mark);
+  state.folkPlaces.push(mark);
+  drawFolkLayer();
+  closeModal($("folkFormModal"));
+  $("folkLocalInput").value = "";
+  $("folkStoryInput").value = "";
+  toast("Метка «" + local + "» стоит на вашей карте");
+}
+
+function renderDesk() {
+  const user = currentUser();
+  const box = $("deskBody");
+  box.innerHTML = "";
+  const title = document.createElement("h3");
+  title.textContent = user ? (user.role === "admin" ? "Кабинет администратора" : "Мой кабинет") : "Кабинет";
+  box.appendChild(title);
+  if (!user) {
+    box.insertAdjacentHTML("beforeend", `<label class="field"><span>Логин</span><input id="deskLogin" type="text" autocomplete="username" /></label><label class="field"><span>Пароль</span><input id="deskPass" type="password" autocomplete="current-password" /></label>`);
+    const enter = document.createElement("button");
+    enter.className = "btn primary block";
+    enter.type = "button";
+    enter.textContent = "Войти";
+    enter.addEventListener("click", async () => {
+      try {
+        await loginUser($("deskLogin").value, $("deskPass").value);
+        toast("Вы вошли");
+        renderDesk();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    const reg = document.createElement("button");
+    reg.className = "btn secondary block";
+    reg.type = "button";
+    reg.textContent = "Создать кабинет";
+    reg.addEventListener("click", async () => {
+      try {
+        await registerUser($("deskLogin").value, $("deskPass").value);
+        toast("Кабинет создан на этом телефоне");
+        renderDesk();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    box.append(enter, reg);
+    const hint = document.createElement("p");
+    hint.className = "modal-sub";
+    hint.textContent = "Администратор на этом телефоне: логин admin, пароль volgodonsk.";
+    box.appendChild(hint);
+  } else {
+    const who = document.createElement("p");
+    who.className = "modal-sub";
+    who.textContent = `${user.login} · ${user.role === "admin" ? "администратор" : "пользователь"}`;
+    box.appendChild(who);
+    const mine = loadRoutes()
+      .filter((r) => !user || r.owner === user.login || r.owner === "гость" || user.role === "admin")
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.created - a.created);
+    const list = document.createElement("div");
+    list.className = "desk-list";
+    if (!mine.length) {
+      const empty = document.createElement("p");
+      empty.className = "modal-sub";
+      empty.textContent = "Сохранённых маршрутов пока нет. Постройте путь и нажмите «Сохранить».";
+      box.appendChild(empty);
+    }
+    mine.slice(0, 8).forEach((route) => {
+      const row = document.createElement("div");
+      row.className = "route-row";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = `${route.favorite ? "★ " : ""}${route.name}`;
+      open.addEventListener("click", () => {
+        closeModal(els.deskModal);
+        restoreRoute(route);
+      });
+      const star = document.createElement("button");
+      star.type = "button";
+      star.textContent = route.favorite ? "Убрать из любимых" : "В любимые";
+      star.addEventListener("click", () => {
+        updateRoute(route.id, { favorite: !route.favorite });
+        renderDesk();
+        renderSavedRoutes();
+        renderQuick();
+      });
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "✕";
+      del.addEventListener("click", () => {
+        deleteRoute(route.id);
+        renderDesk();
+        renderSavedRoutes();
+        renderQuick();
+      });
+      row.append(open, star, del);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    if (user.role === "admin") {
+      const pending = loadFolkAdded().filter((m) => m.status === "pending");
+      const head = document.createElement("p");
+      head.textContent = `Заявки на живые имена: ${pending.length}`;
+      box.appendChild(head);
+      pending.forEach((mark) => {
+        const row = document.createElement("div");
+        row.className = "route-row";
+        row.append(document.createTextNode(`${mark.local} · ${mark.author}`));
+        const ok = document.createElement("button");
+        ok.type = "button";
+        ok.textContent = "Опубликовать";
+        ok.addEventListener("click", () => {
+          setFolkStatus(mark.id, "approved");
+          const live = state.folkPlaces.find((p) => p.id === mark.id);
+          if (live) live.status = "approved";
+          drawFolkLayer();
+          toast("Метка опубликована на этом телефоне");
+          renderDesk();
+        });
+        const no = document.createElement("button");
+        no.type = "button";
+        no.textContent = "Отклонить";
+        no.addEventListener("click", () => {
+          setFolkStatus(mark.id, "rejected");
+          state.folkPlaces = state.folkPlaces.filter((p) => p.id !== mark.id);
+          drawFolkLayer();
+          renderDesk();
+        });
+        row.append(ok, no);
+        box.appendChild(row);
+      });
+      const pdf = document.createElement("button");
+      pdf.className = "btn secondary block";
+      pdf.type = "button";
+      pdf.textContent = "PDF проблемных мест";
+      pdf.addEventListener("click", () => {
+        const report = window.open("", "_blank");
+        if (!report) {
+          toast("Разрешите всплывающее окно, чтобы сохранить PDF");
+          return;
+        }
+        report.document.write(hazardReportHtml(state.hazards, HAZARD_TYPES));
+        report.document.close();
+      });
+      box.appendChild(pdf);
+    }
+    const out = document.createElement("button");
+    out.className = "btn ghost block";
+    out.type = "button";
+    out.textContent = "Выйти";
+    out.addEventListener("click", () => {
+      logoutUser();
+      toast("Вы вышли");
+      renderDesk();
+    });
+    box.appendChild(out);
+  }
+  const close = document.createElement("button");
+  close.className = "btn ghost block";
+  close.type = "button";
+  close.textContent = "Закрыть";
+  close.addEventListener("click", () => closeModal(els.deskModal));
+  box.appendChild(close);
 }
 
 async function refreshCurrentAddress() {
+  if (state.originCustom) {
+    els.currentAddress.textContent = state.originCustom.label;
+    els.gpsMeta.textContent = "пункт А изменён, это не GPS";
+    return;
+  }
   if (!state.userPos) return;
   try {
-    els.currentAddress.textContent = await reverseGeocode(state.userPos.lat, state.userPos.lon);
+    const label = await reverseGeocode(state.userPos.lat, state.userPos.lon);
+    if (state.originCustom) return;
+    els.currentAddress.textContent = label;
   } catch {
+    if (state.originCustom) return;
     els.currentAddress.textContent = `${state.userPos.lat.toFixed(5)}, ${state.userPos.lon.toFixed(5)}`;
   }
 }
@@ -1113,8 +1759,8 @@ function showRouteStatus(extra) {
 }
 
 async function buildRoute({ reroute = false } = {}) {
-  if (!state.userPos) {
-    setStatus("Сначала нужна геопозиция (GPS или демо ▶)", "error");
+  if (!routeOrigin()) {
+    setStatus("Сначала нужен пункт А: геопозиция, демо ▶ или своя точка", "error");
     openSheet();
     return;
   }
@@ -1127,13 +1773,15 @@ async function buildRoute({ reroute = false } = {}) {
     await ensureDestinationFromInput();
     if (!reroute) setStatus("Строю путь и проверяю переходы…");
 
-    const from = { lat: state.userPos.lat, lon: state.userPos.lon };
+    const from = routeOrigin();
     const to = state.destPos;
+    const through = routePoints();
+    const multi = state.stops.length > 0;
     state.carFailed = false;
-    const carPromise = buildDrivingRoute(from, to).catch(() => null);
+    const carPromise = (multi ? buildDriveThrough(through) : buildDrivingRoute(from, to)).catch(() => null);
     let direct;
     try {
-      direct = await buildDirectWalk(from, to, safetyCtx());
+      direct = multi ? await buildWalkThrough(through, safetyCtx()) : await buildDirectWalk(from, to, safetyCtx());
     } catch (err) {
       const car = await carPromise;
       state.carFailed = !car;
@@ -1177,7 +1825,8 @@ async function buildRoute({ reroute = false } = {}) {
       renderPanel();
     });
 
-    buildWalkAlternatives(from, to, safetyCtx(), direct.raw)
+    const altJob = multi ? Promise.resolve(null) : buildWalkAlternatives(from, to, safetyCtx(), direct.raw);
+    altJob
       .then((alt) => {
         if (buildId !== state.buildId || state.navigating) return;
         if (!alt) return showRouteStatus();
@@ -1528,7 +2177,7 @@ async function removeSharedHazard(id) {
 
 function rescoreAfterHazards() {
   if (!state.walkRoute || state.navigating) return;
-  if (state.destPos && state.userPos) buildRoute();
+  if (state.destPos && routeOrigin()) buildRoute();
   else {
     rescoreWalk(state.walkRoute, safetyCtx());
     paintRoutes({ fit: false });
@@ -1855,6 +2504,26 @@ function bindEvents() {
   els.destination.addEventListener("focus", openSheet);
   els.destination.addEventListener("input", () => {
     const q = els.destination.value.trim();
+    if (state.pickTarget === "origin" || state.pickTarget === "folk") {
+      updateRouteButton();
+      clearTimeout(state.searchTimer);
+      if (q.length < 2) {
+        els.suggestions.classList.remove("open");
+        return;
+      }
+      state.searchTimer = setTimeout(async () => {
+        const gen = ++searchGen;
+        try {
+          const items = await searchAddress(q);
+          if (gen !== searchGen) return;
+          showSuggestions(items);
+        } catch (err) {
+          if (gen !== searchGen) return;
+          setStatus(err.message, "error");
+        }
+      }, 350);
+      return;
+    }
     const same = state.destPos?.label && q.toLowerCase() === String(state.destPos.label).toLowerCase();
     if (!same) {
       state.destPos = null;
@@ -1887,11 +2556,11 @@ function bindEvents() {
     }, 350);
   });
   els.destination.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      els.suggestions.classList.remove("open");
-      buildRoute();
-    }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    els.suggestions.classList.remove("open");
+    if (state.pickTarget === "origin" || state.pickTarget === "folk") acceptTypedPick();
+    else buildRoute();
   });
 
   els.peekMain.addEventListener("click", () => {
@@ -1901,7 +2570,10 @@ function bindEvents() {
   els.peekGo.addEventListener("click", startNavigation);
   setupSheetDrag();
 
-  els.btnRoute.addEventListener("click", () => buildRoute());
+  els.btnRoute.addEventListener("click", () => {
+    if (state.pickTarget === "origin" || state.pickTarget === "folk") acceptTypedPick();
+    else buildRoute();
+  });
   els.btnNav.addEventListener("click", startNavigation);
   els.modeWalk.addEventListener("click", () => setActiveMode("foot"));
   els.modeCar.addEventListener("click", () => setActiveMode("car"));
@@ -1917,6 +2589,59 @@ function bindEvents() {
     }
   });
   els.btnDemo.addEventListener("click", useDemoPosition);
+  els.btnChangeOrigin.addEventListener("click", () => {
+    state.pickTarget = "origin";
+    updateRouteButton();
+    toast("Выберите пункт А поиском или нажатием на карту");
+    openSheet();
+    els.destination.focus();
+  });
+  els.btnMyOrigin.addEventListener("click", useMyLocationAsOrigin);
+  els.btnAddStop.addEventListener("click", beginExtraStop);
+  els.btnSaveRoute.addEventListener("click", saveCurrentRoute);
+  els.btnDesk.addEventListener("click", () => {
+    renderDesk();
+    openModal(els.deskModal);
+  });
+  els.btnAddFolk.addEventListener("click", () => {
+    state.pickTarget = "folk";
+    state.folkOn = true;
+    store.set("sw_folk", true);
+    drawFolkLayer();
+    updateFolkLegend();
+    updateRouteButton();
+    openSheet();
+    els.destination.focus();
+    toast("Найдите место поиском или нажмите его на карте");
+  });
+  ["folkLocalInput", "folkOfficialInput", "folkAddressInput"].forEach((id) => {
+    $(id).addEventListener("input", () => {
+      if (state.pendingFolkPhoto?.own) return;
+      clearTimeout(state.folkPhotoTimer);
+      state.folkPhotoTimer = setTimeout(refreshFolkFormPhoto, 700);
+    });
+  });
+  $("folkFormSave").addEventListener("click", saveFolkForm);
+  $("folkOwnPhoto").addEventListener("change", () => {
+    const file = $("folkOwnPhoto").files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        const src = canvas.toDataURL("image/jpeg", 0.72);
+        state.pendingFolkPhoto = { src, dist: 0, own: true };
+        showFoundPhoto($("folkFormPhoto"), $("folkFormStatus"), null, { local: "Ваше фото" }, { src, dist: 0 });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
   els.btnReport.addEventListener("click", () => toggleReportMode());
   els.btnSos.addEventListener("click", () => {
     fillParentFields();
@@ -2015,9 +2740,13 @@ async function boot() {
     const savedPhone = await readParentPhone();
     if (savedPhone) state.parentPhone = savedPhone;
     else if (state.parentPhone) writeParentPhone(state.parentPhone).catch(() => {});
+    await ensureAccounts();
+    state.account = currentUser();
     await loadData();
     initMap();
     renderQuick();
+    renderSavedRoutes();
+    renderStops();
     renderHazardTypes();
     renderStars();
     updateParentUi();
