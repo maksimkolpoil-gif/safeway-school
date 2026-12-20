@@ -936,13 +936,11 @@ async function loginSmart(login, password) {
       saveServerUser(data.user);
       return data.user;
     }
-    if (res.status === 403) throw new Error(data.error || "Сначала откройте письмо и подтвердите почту");
-    if (res.status === 401 || res.status === 400 || res.status === 404) {
-      try {
-        return await loginUser(login, password);
-      } catch {
-        throw new Error(data.error || "Неверный логин или пароль");
-      }
+    if (res.status === 403 && data.error) throw new Error(data.error);
+    try {
+      return await loginUser(login, password);
+    } catch {
+      throw new Error(data.error || "Неверный логин или пароль");
     }
   } catch (err) {
     if (err instanceof TypeError) return loginUser(login, password);
@@ -957,40 +955,55 @@ function freshCode() {
   return String(1000 + (numbers[0] % 9000));
 }
 
-function sendCodeLetter(email, code) {
-  return new Promise((resolve) => {
-    const frame = document.createElement("iframe");
-    frame.name = `swMail${Date.now()}`;
-    frame.hidden = true;
-    frame.setAttribute("aria-hidden", "true");
-    const form = document.createElement("form");
-    form.method = "POST";
-    form.action = "https://api.formsubmit.cc/submit";
-    form.target = frame.name;
-    form.acceptCharset = "UTF-8";
-    const fields = {
-      _domain: "safeway-school",
-      _to: email,
-      _subject: "Код SafeWay",
-      _captcha: "false",
-      _template: "box",
-      message: `Код подтверждения: ${code}\n\nВведите эти 4 цифры в окне SafeWay. Ссылку открывать не нужно.\nКод действует 1 час.`,
-    };
-    Object.entries(fields).forEach(([name, value]) => {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = name;
-      input.value = value;
-      form.appendChild(input);
-    });
-    document.body.append(frame, form);
-    form.submit();
-    setTimeout(() => {
-      form.remove();
-      frame.remove();
-      resolve();
-    }, 4000);
+async function sendCodeLetter(email, code) {
+  const params = new URLSearchParams({
+    _domain: "safeway-school",
+    _to: email,
+    _subject: "Код SafeWay",
+    _captcha: "false",
+    _template: "box",
+    message: `Код подтверждения: ${code}\n\nВведите эти 4 цифры в окне SafeWay. Ссылку открывать не нужно.\nКод действует 1 час.`,
   });
+  const frame = document.createElement("iframe");
+  frame.name = `swMail${Date.now()}`;
+  frame.hidden = true;
+  frame.setAttribute("aria-hidden", "true");
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = "https://api.formsubmit.cc/submit";
+  form.target = frame.name;
+  form.acceptCharset = "UTF-8";
+  for (const [name, value] of params.entries()) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  document.body.append(frame, form);
+  let started = false;
+  try {
+    form.submit();
+    started = true;
+  } catch {
+    started = false;
+  }
+  try {
+    await fetch("https://api.formsubmit.cc/submit", {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    });
+    started = true;
+  } catch {
+    /* форма выше уже уносит письмо, если запрос из страницы закрыт */
+  }
+  setTimeout(() => {
+    form.remove();
+    frame.remove();
+  }, 15000);
+  if (!started) throw new Error("Письмо пока не ушло. Нажмите «Отправить код ещё раз»");
 }
 
 async function registerWithMail(login, email, password) {
@@ -1004,10 +1017,12 @@ async function registerWithMail(login, email, password) {
   } catch {
     return { local: true };
   }
-  if (res.status === 404) return { local: true };
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Не удалось зарегистрироваться");
-  return data;
+  const data = await res.json().catch(() => null);
+  if (res.ok && data && Object.prototype.hasOwnProperty.call(data, "sent")) return data;
+  if (data && typeof data.error === "string" && (res.status === 400 || res.status === 409 || res.status === 429)) {
+    throw new Error(data.error);
+  }
+  return { local: true };
 }
 
 async function deliverCode(email, code) {
