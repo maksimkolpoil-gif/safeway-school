@@ -154,7 +154,7 @@ export function analyzeRoute(route, ctx) {
         score -= 20;
         if (/^(trunk|primary|motorway)/.test(e.hw)) critical = true;
         for (let d = -2; d <= 2; d++) raise(e.k + d, 2);
-        markers.push({ lat: e.lat, lon: e.lon, level: 2, text: `Здесь нет пешеходного перехода${roadName}` });
+        markers.push({ lat: e.lat, lon: e.lon, level: 2, text: `На карте рядом нет отмеченного перехода${roadName}` });
       }
     }
 
@@ -162,7 +162,7 @@ export function analyzeRoute(route, ctx) {
     if (c.s) plus.push(`Переходов со светофором: ${c.s}`);
     if (c.z) plus.push(`Переходов по зебре: ${c.z}`);
     if (c.u) minus.push(`Нерегулируемых переходов: ${c.u} — нужно быть внимательным`);
-    if (c.none) minus.push(`Пересечений крупных дорог без перехода: ${c.none}`);
+    if (c.none) minus.push(`Крупная дорога, а перехода на карте рядом нет: ${c.none}`);
     if (!events.length) plus.push("Маршрут не пересекает крупные дороги");
 
     // 2. Вдоль оживлённых дорог, мосты
@@ -208,19 +208,19 @@ export function analyzeRoute(route, ctx) {
     if (night && stats.farRatio > 0.3) {
       score -= Math.round(15 * stats.farRatio);
       minus.push(
-        `${Math.round(stats.farRatio * 100)}% пути вдали от больших освещённых улиц — сейчас темно`
+        `${Math.round(stats.farRatio * 100)}% пути далеко от крупных дорог. Фонари на карте не отмечены, ночью там может быть темнее`
       );
     }
     const majorRatio = stats.alongMajorM / total;
     if (majorRatio > 0.05) {
       score -= Math.round(22 * majorRatio);
-      minus.push(`Вдоль оживлённых дорог: ${Math.round(majorRatio * 100)}% пути`);
+      minus.push(`Вдоль крупных дорог по карте: ${Math.round(majorRatio * 100)}% пути`);
     } else {
-      plus.push("Путь в основном по тихим улицам");
+      plus.push("По карте путь в основном не вдоль крупных дорог");
     }
     if (stats.noSidewalkM > 0) {
       score -= Math.min(30, Math.round((stats.noSidewalkM / total) * 60) + 10);
-      minus.push(`Участок дороги без тротуара: ~${Math.round(stats.noSidewalkM)} м`);
+      minus.push(`На карте отмечен участок без тротуара: ~${Math.round(stats.noSidewalkM)} м`);
     }
     if (stats.bridgeM > 0) {
       score -= 10;
@@ -310,11 +310,11 @@ export function analyzeRoute(route, ctx) {
       stats.hazards += 1;
       score -= 12;
       raiseAround(h.lat, h.lon, 40, 2);
-      minus.push(`Отмечено опасное место: ${h.label}`);
+      minus.push(h.label ? `Отмечено опасное место: ${h.label}` : "Рядом отметка опасного места");
     }
   }
 
-  if (night) minus.push("Сейчас тёмное время суток — выбирайте освещённые улицы");
+  if (night) minus.push("Сейчас тёмное время суток. Фонари в данных карты не отмечены");
 
   score = Math.max(0, Math.min(100, Math.round(score)));
   let lvl = score >= 75 ? "ok" : score >= 50 ? "warn" : "bad";
@@ -334,10 +334,10 @@ export function analyzeRoute(route, ctx) {
 
   const title =
     lvl === "ok"
-      ? "Безопасный маршрут"
+      ? "По карте путь спокойный"
       : lvl === "warn"
-        ? "Идти можно, но будьте внимательны"
-        : "Маршрут с опасными участками";
+        ? "По карте есть места, где нужно внимание"
+        : "По карте на пути есть опасные участки";
 
   const crossings = events.map((e) => ({ lat: e.lat, lon: e.lon, kind: e.kind, road: e.road || "" }));
 

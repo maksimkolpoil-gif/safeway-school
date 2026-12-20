@@ -3,10 +3,14 @@ chcp 65001 >nul
 cd /d "%~dp0"
 echo.
 echo  SafeWay School — локальный запуск
-echo  Открой в браузере: http://localhost:5500
-echo  Для телефона в той же Wi-Fi сети нужен адрес ПК, не file://
+echo  Открой в браузере: http://127.0.0.1:5755/map.html
+echo  Кабинет и письмо работают и дома, и на демонстрации: нужен интернет.
 echo  Остановка: Ctrl+C
 echo.
+where node >nul 2>&1 && (
+  node tools/map-server.mjs
+  goto :eof
+)
 where py >nul 2>&1 && (
   py -m http.server 5500
   goto :eof

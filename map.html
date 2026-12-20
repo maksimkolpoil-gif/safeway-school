@@ -99,19 +99,22 @@
             </div>
           </div>
         </div>
+        <div class="where-actions">
+          <button type="button" class="chip" id="btnAddStop">+ Ещё точка</button>
+        </div>
       </div>
+
+      <div class="sheet-tabs" role="tablist">
+        <button type="button" class="sheet-tab on" data-tab="now" id="tabNow">Сейчас</button>
+        <button type="button" class="sheet-tab" data-tab="saved" id="tabSaved">Сохранённые <span class="tab-count hidden" id="savedCount"></span></button>
+        <button type="button" class="sheet-tab" data-tab="places" id="tabPlaces">Места</button>
+        <button type="button" class="sheet-tab" data-tab="problems" id="tabProblems">Проблемы</button>
+      </div>
+
+      <div class="sheet-scroll" id="sheetScroll">
+      <div class="sheet-pane" data-pane="now">
       <div class="stop-list" id="stopList"></div>
-      <button type="button" class="chip" id="btnAddStop">+ Ещё точка</button>
-
-      <div class="quick" id="quick"></div>
-      <div class="saved-routes" id="savedRoutes"></div>
-
-      <div class="actions">
-        <button class="btn secondary" id="btnRoute" type="button" disabled>Построить</button>
-        <button class="btn primary" id="btnNav" type="button" disabled>В путь</button>
-      </div>
-
-      <div class="status" id="status">Введите адрес — SafeWay сам подберёт самый безопасный путь.</div>
+      <div class="status" id="status">Введите адрес — SafeWay построит пеший путь и оценит его по карте.</div>
 
       <div class="result hidden" id="result">
         <div class="mode-grid">
@@ -142,10 +145,13 @@
           <div class="safety-head">
             <span class="score-ring" id="scoreRing">—</span>
             <div>
-              <div class="safety-title" id="safetyTitle">—</div>
-              <div class="safety-sub" id="safetySub">—</div>
-            </div>
+            <div class="safety-title" id="safetyTitle">—</div>
+            <div class="safety-sub" id="safetySub">—</div>
           </div>
+        </div>
+        <button type="button" class="chip score-why" id="btnScoreWhy">Почему такой балл</button>
+        <div class="score-details hidden" id="scoreDetails">
+          <p class="safety-sub" id="scoreClaim"></p>
           <ul class="reasons" id="reasons"></ul>
           <div class="legend">
             <span><i class="lg ok"></i>безопасно</span>
@@ -153,6 +159,7 @@
             <span><i class="lg bad"></i>опасно</span>
           </div>
         </div>
+      </div>
 
         <div class="tools">
           <button type="button" class="tool" id="btnSaveRoute"><b>💾</b>Сохранить</button>
@@ -163,6 +170,29 @@
         </div>
         <ol class="steps-list hidden" id="stepsList"></ol>
         <p class="dest-confirm" id="destConfirm"></p>
+      </div>
+      </div>
+      <div class="sheet-pane hidden" data-pane="saved">
+        <div class="saved-routes" id="savedRoutes"></div>
+      </div>
+      <div class="sheet-pane hidden" data-pane="places">
+        <div class="quick" id="quick"></div>
+      </div>
+      <div class="sheet-pane hidden" data-pane="problems">
+        <p class="pane-note">Список виден всем. Ставить новую точку может только человек с подтверждённой почтой.</p>
+        <div class="period-row">
+          <button type="button" class="chip on" data-period="today">Сегодня</button>
+          <button type="button" class="chip" data-period="week">Неделя</button>
+          <button type="button" class="chip" data-period="month">Месяц</button>
+          <button type="button" class="chip" data-period="all">Всё время</button>
+        </div>
+        <div id="problemList"></div>
+      </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn secondary" id="btnRoute" type="button" disabled>Построить</button>
+        <button class="btn primary" id="btnNav" type="button" disabled>В путь</button>
       </div>
     </div>
   </section>
@@ -222,7 +252,8 @@
   <div class="modal hidden" id="hazardModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <h3>Что здесь опасно?</h3>
-      <p class="modal-sub">Отметку увидят все, кто открыл SafeWay. Потом она сама пропадёт.</p>
+      <p class="modal-sub">Если связь есть, отметка попадёт в общий список и потом сама пропадёт. Если связи нет, она останется только на этом телефоне.</p>
+      <label class="field"><span>Название точки</span><input id="hazardName" type="text" maxlength="60" placeholder="Например, яма у школы" /></label>
       <div class="hazard-types" id="hazardTypes"></div>
       <button class="btn ghost block" data-close="hazardModal" type="button">Отмена</button>
     </div>

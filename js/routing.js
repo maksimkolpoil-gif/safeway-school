@@ -144,16 +144,25 @@ function isWalkPace(route) {
   return route?.distance > 20 && route.duration > 0 && route.distance / route.duration < 2.5;
 }
 
-/** Сначала пешеходный OSRM. Если он молчит или внезапно отдал машину — Valhalla. */
-async function footRoute(points, ms = 8000) {
+function assertWalk(route) {
+  if (!isWalkPace(route)) throw new Error("Это не пеший маршрут");
+  return route;
+}
+
+/** Два пешеходных сервера сразу. Ответ со скоростью машины не принимается. */
+async function footRoute(points, ms = 9000) {
+  const once = (timeout) => Promise.any([
+    osrm(FOOT_URL, points, timeout).then(assertWalk),
+    valhallaFoot(points, timeout).then(assertWalk),
+  ]);
   try {
-    const route = await osrm(FOOT_URL, points, ms);
-    if (!isWalkPace(route)) throw new Error("Это не пеший маршрут");
-    return route;
+    return await once(ms);
   } catch {
-    const route = await valhallaFoot(points, Math.max(ms, 8000));
-    if (!isWalkPace(route)) throw new Error("Маршрут не найден");
-    return route;
+    try {
+      return await once(12000);
+    } catch {
+      throw new Error("Пеший маршрут не построился. Нажмите «Построить» ещё раз.");
+    }
   }
 }
 
@@ -209,26 +218,18 @@ function rankOptions(routes, ctx) {
 
 /** Быстро: только прямой пешеходный путь (показываем сразу) */
 export async function buildDirectWalk(from, to, ctx) {
-  try {
-    const route = await footRoute([from, to]);
-    return { ...rankOptions([route], ctx), raw: route };
-  } catch (err) {
-    throw new Error(
-      err?.name === "AbortError"
-        ? "Сервер маршрутов долго не отвечает. Попробуйте ещё раз."
-        : "Не удалось построить пешеходный маршрут. Проверьте интернет."
-    );
-  }
+  const route = await footRoute([from, to]);
+  return { ...rankOptions([route], ctx), raw: route };
 }
 
 /** В фоне: обходные варианты через промежуточные точки, выбор самого безопасного */
 export async function buildWalkAlternatives(from, to, ctx, directRaw) {
   const vias = viaPoints(from, to);
-  if (!vias.length) return null;
+  if (!vias.length) return { best: null, others: [], tried: 0 };
   const settled = await Promise.allSettled(vias.map((v) => footRoute([from, v, to], 7000)));
   const extra = settled.filter((r) => r.status === "fulfilled").map((r) => r.value);
-  if (!extra.length) return null;
-  return rankOptions([directRaw, ...extra], ctx);
+  if (!extra.length) return { best: null, others: [], tried: vias.length };
+  return { ...rankOptions([directRaw, ...extra], ctx), tried: vias.length };
 }
 
 export function rescoreWalk(option, ctx) {

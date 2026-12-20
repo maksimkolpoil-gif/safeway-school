@@ -7,13 +7,17 @@ import { readParentPhone, writeParentPhone } from "./family-db.js";
 import {
   ensureAccounts,
   currentUser,
-  registerUser,
   loginUser,
   logoutUser,
   loadRoutes,
   saveRouteRecord,
-  updateRoute,
+  setFavorite,
   deleteRoute,
+  saveServerUser,
+  hasMailPending,
+  saveMailPending,
+  refreshMailCode,
+  confirmMailPending,
   loadFolkAdded,
   addFolkMark,
   setFolkStatus,
@@ -28,11 +32,11 @@ const COLORS = { ok: "#2fd38a", warn: "#ffb83d", bad: "#ff4d5e", car: "#4b9bff",
 const LEVEL_NAME = ["ok", "warn", "bad"];
 
 const HAZARD_TYPES = [
-  { id: "dark", label: "Темно, нет фонарей", icon: "🌑" },
+  { id: "dark", label: "Фонарь разбит", icon: "🌑" },
   { id: "sidewalk", label: "Нет тротуара", icon: "🚧" },
   { id: "crossing", label: "Опасный переход", icon: "🚸" },
   { id: "dogs", label: "Бездомные собаки", icon: "🐕" },
-  { id: "build", label: "Стройка / яма", icon: "🏗" },
+  { id: "build", label: "Яма", icon: "🏗" },
   { id: "people", label: "Подозрительные люди", icon: "⚠" },
 ];
 
@@ -61,9 +65,9 @@ const CROSSING_INFO = {
   none: {
     icon: "⛔",
     pin: "✕",
-    title: "Здесь нет перехода!",
-    text: "Не перебегай дорогу. Найди ближайший переход или светофор.",
-    voice: "Внимание! Здесь нет перехода. Не перебегай дорогу.",
+    title: "На карте переход не отмечен",
+    text: "В этом месте база карты не знает перехода. Не перебегай дорогу, дойди до отмеченного перехода.",
+    voice: "На карте здесь не отмечен переход. Не перебегай дорогу.",
   },
   rail: {
     icon: "🚆",
@@ -178,6 +182,8 @@ const state = {
   originMarker: null,
   stops: [],
   stopMarkers: null,
+  routesCompared: 1,
+  altTried: 0,
   pickTarget: null,
   pendingFolkPoint: null,
   account: null,
@@ -870,37 +876,271 @@ function renderSafePlaces() {
 
 /* ================= быстрые кнопки ================= */
 
-function renderQuick() {
-  els.quick.innerHTML = "";
-  const add = (text, cls, onClick) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = `chip ${cls || ""}`;
-    b.textContent = text;
-    b.addEventListener("click", onClick);
-    els.quick.appendChild(b);
-  };
+function showSheetTab(name) {
+  state.sheetTab = name;
+  document.querySelectorAll(".sheet-tab").forEach((btn) => btn.classList.toggle("on", btn.dataset.tab === name));
+  document.querySelectorAll(".sheet-pane").forEach((pane) => pane.classList.toggle("hidden", pane.dataset.pane !== name));
+  if (name === "problems") renderProblems();
+  const scroll = $("sheetScroll");
+  if (scroll) scroll.scrollTop = 0;
+}
 
-  loadRoutes()
-    .filter((route) => route.favorite)
-    .slice(0, 3)
-    .forEach((route) => add(`★ ${route.name}`, "", () => restoreRoute(route)));
-  add(state.home ? "🏠 Домой" : "🏠 Дом не задан", "home", () => {
+function problemSince(period) {
+  const now = new Date();
+  if (period === "today") return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (period === "week") return now.getTime() - 7 * 86400000;
+  if (period === "month") return now.getTime() - 30 * 86400000;
+  return 0;
+}
+
+function renderProblems() {
+  const list = $("problemList");
+  if (!list) return;
+  const period = state.problemPeriod || "today";
+  document.querySelectorAll("[data-period]").forEach((btn) => btn.classList.toggle("on", btn.dataset.period === period));
+  const since = problemSince(period);
+  const items = (state.hazards || []).filter((hazard) => (Number(hazard.ts) || 0) >= since).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  list.innerHTML = "";
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "pane-note";
+    empty.textContent = "За этот срок проблемных мест нет. Точки, которые уже стоят на карте, видны всем.";
+    list.appendChild(empty);
+    return;
+  }
+  items.forEach((hazard) => {
+    const type = HAZARD_TYPES.find((item) => item.id === hazard.type) || HAZARD_TYPES[5];
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "place-card";
+    const when = new Date(hazard.ts || Date.now()).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const where = state.unsynced.has(hazard.id) ? "только этот телефон" : "видно всем";
+    row.innerHTML = `<span><b>${escapeHtml(type.icon)} ${escapeHtml(hazardTitle(hazard, type))}</b><small>${escapeHtml(when)} · ${where}</small></span>`;
+    row.addEventListener("click", () => {
+      showSheetTab("now");
+      state.map.setView([hazard.lat, hazard.lon], 17);
+    });
+    list.appendChild(row);
+  });
+}
+
+async function loginSmart(login, password) {
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.user?.verified) {
+      saveServerUser(data.user);
+      return data.user;
+    }
+    if (res.status === 403) throw new Error(data.error || "Сначала откройте письмо и подтвердите почту");
+    if (res.status === 401 || res.status === 400 || res.status === 404) {
+      try {
+        return await loginUser(login, password);
+      } catch {
+        throw new Error(data.error || "Неверный логин или пароль");
+      }
+    }
+  } catch (err) {
+    if (err instanceof TypeError) return loginUser(login, password);
+    throw err;
+  }
+  throw new Error("Не удалось войти");
+}
+
+function freshCode() {
+  const numbers = new Uint32Array(1);
+  crypto.getRandomValues(numbers);
+  return String(1000 + (numbers[0] % 9000));
+}
+
+function sendCodeLetter(email, code) {
+  return new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    frame.name = `swMail${Date.now()}`;
+    frame.hidden = true;
+    frame.setAttribute("aria-hidden", "true");
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "https://api.formsubmit.cc/submit";
+    form.target = frame.name;
+    form.acceptCharset = "UTF-8";
+    const fields = {
+      _domain: "safeway-school",
+      _to: email,
+      _subject: "Код SafeWay",
+      _captcha: "false",
+      _template: "box",
+      message: `Код подтверждения: ${code}\n\nВведите эти 4 цифры в окне SafeWay. Ссылку открывать не нужно.\nКод действует 1 час.`,
+    };
+    Object.entries(fields).forEach(([name, value]) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = name;
+      input.value = value;
+      form.appendChild(input);
+    });
+    document.body.append(frame, form);
+    form.submit();
+    setTimeout(() => {
+      form.remove();
+      frame.remove();
+      resolve();
+    }, 4000);
+  });
+}
+
+async function registerWithMail(login, email, password) {
+  let res;
+  try {
+    res = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login, email, password }),
+    });
+  } catch {
+    return { local: true };
+  }
+  if (res.status === 404) return { local: true };
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Не удалось зарегистрироваться");
+  return data;
+}
+
+async function deliverCode(email, code) {
+  const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(email)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      _subject: "Код SafeWay",
+      _captcha: "false",
+      _template: "box",
+      message: `Код подтверждения: ${code}\n\nВведите эти 4 цифры в SafeWay. Так проверяется, что вы не робот и почта ваша.\nКод действует 1 час.`,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (String(data.message || "").toLowerCase().includes("activation")) {
+    const err = new Error("На почту ушло первое письмо: откройте его на телефоне и нажмите ссылку включения. Потом здесь нажмите «Отправить код ещё раз» — придут 4 цифры.");
+    err.mailStarted = true;
+    throw err;
+  }
+  if (!res.ok || String(data.success) !== "true") {
+    const err = new Error("Письмо на почту не ушло. Проверьте интернет и нажмите «Отправить код ещё раз».");
+    err.mailStarted = true;
+    throw err;
+  }
+}
+
+function showMailCode(login, email) {
+  const box = $("deskBody");
+  box.innerHTML = "";
+  const title = document.createElement("h3");
+  title.textContent = "Код из письма";
+  box.appendChild(title);
+  const note = document.createElement("p");
+  note.className = "modal-sub";
+  note.textContent = `На ${email} уходит письмо с 4 цифрами. Ссылку открывать не нужно: код написан в самом письме. В списке писем тема может быть «New message from visitor». Обновите почту на телефоне и загляните в «Спам». Код действует 1 час.`;
+  box.appendChild(note);
+  box.insertAdjacentHTML("beforeend", `<label class="field"><span>Код</span><input id="deskCode" type="text" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="0000" /></label>`);
+  const ok = document.createElement("button");
+  ok.className = "btn primary block";
+  ok.type = "button";
+  ok.textContent = "Подтвердить";
+  ok.addEventListener("click", async () => {
+    const typed = $("deskCode").value.trim();
+    try {
+      if (hasMailPending(login)) {
+        const user = await confirmMailPending(login, typed);
+        saveServerUser(user);
+        toast("Почта подтверждена");
+        renderDesk();
+        return;
+      }
+      const res = await fetch("/api/auth/confirm-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login, code: typed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Код не подошёл");
+      saveServerUser(data.user);
+      toast("Почта подтверждена");
+      renderDesk();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  const again = document.createElement("button");
+  again.className = "btn ghost block";
+  again.type = "button";
+  again.textContent = "Отправить код ещё раз";
+  again.addEventListener("click", async () => {
+    try {
+      if (hasMailPending(login)) {
+        const code = freshCode();
+        await refreshMailCode(login, code);
+        await sendCodeLetter(email, code);
+        toast("Новый код отправлен на почту");
+        return;
+      }
+      const res = await fetch("/api/auth/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 404) throw new Error("Сначала нажмите «Создать кабинет»");
+      if (!res.ok) throw new Error(data.error || "Код не отправился");
+      if (data.sent === false) throw new Error("Письмо пока не ушло. Нажмите ещё раз через несколько секунд");
+      if (data.handoff) await deliverCode(email, data.code);
+      toast("Новый код отправлен на почту");
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+  const back = document.createElement("button");
+  back.className = "btn ghost block";
+  back.type = "button";
+  back.textContent = "Назад";
+  back.addEventListener("click", () => renderDesk());
+  box.append(ok, again, back);
+}
+
+function placeCard(title, sub, onClick) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "place-card";
+  card.innerHTML = `<span><b>${escapeHtml(title)}</b><small>${escapeHtml(sub)}</small></span>`;
+  card.addEventListener("click", onClick);
+  return card;
+}
+
+function renderQuick() {
+  if (!els.quick) return;
+  els.quick.innerHTML = "";
+  const note = document.createElement("p");
+  note.className = "pane-note";
+  note.textContent = "Нажмите место. Путь откроется на вкладке «Сейчас».";
+  els.quick.appendChild(note);
+  els.quick.appendChild(placeCard(state.home ? "Домой" : "Дом ещё не задан", state.home ? state.home.label : "Постройте путь до дома и нажмите «Мой дом»", () => {
     if (!state.home) {
+      showSheetTab("now");
       toast("Постройте маршрут до дома и нажмите «Мой дом»");
       els.destination.focus();
       return;
     }
     goTo(state.home);
-  });
+  }));
   state.places.destinations.forEach((d) => {
-    add(`${d.type === "school" ? "🏫" : "🎓"} ${d.name}`, "", () =>
-      goTo({ lat: d.lat, lon: d.lon, label: `${d.name}, ${d.address}` })
-    );
+    els.quick.appendChild(placeCard(d.name, d.address, () => goTo({ lat: d.lat, lon: d.lon, label: `${d.name}, ${d.address}` })));
   });
 }
 
 function goTo(place) {
+  showSheetTab("now");
   searchGen += 1;
   clearTimeout(state.searchTimer);
   els.destination.value = place.label;
@@ -1319,43 +1559,89 @@ function beginExtraStop() {
     els.destination.focus();
     return;
   }
-  state.stops.push({ ...state.destPos });
+  const named = window.prompt("Как назвать эту точку?", state.destPos.label);
+  if (named === null) return;
+  state.stops.push({ ...state.destPos, label: named.trim() || state.destPos.label });
   state.destPos = null;
   state.destMarker.setOpacity(0);
   els.destination.value = "";
   state.pickTarget = "stop";
   renderStops();
+  showSheetTab("now");
   toast("Выберите следующую точку поиском или на карте");
   openSheet();
 }
 
+function routeEnds(route) {
+  const clip = (text) => {
+    const line = String(text || "").split(",")[0];
+    return line.length > 28 ? `${line.slice(0, 26)}…` : line;
+  };
+  const from = clip(route.origin?.label);
+  const to = clip(route.stops?.[route.stops.length - 1]?.label);
+  if (from && to) return `${from} → ${to}`;
+  return to || "Сохранённый путь";
+}
+
 function renderSavedRoutes() {
   if (!els.savedRoutes) return;
-  const routes = loadRoutes();
+  const routes = loadRoutes().sort((a, b) => {
+    if (a.favorite !== b.favorite) return Number(b.favorite) - Number(a.favorite);
+    if (a.favorite && b.favorite) return (b.favoriteAt || 0) - (a.favoriteAt || 0);
+    return (b.created || 0) - (a.created || 0);
+  });
+  const count = $("savedCount");
+  if (count) {
+    count.textContent = routes.length ? String(routes.length) : "";
+    count.classList.toggle("hidden", !routes.length);
+  }
   els.savedRoutes.innerHTML = "";
-  if (!routes.length) return;
-  const title = document.createElement("div");
-  title.className = "safe-title";
-  title.textContent = "Сохранённые маршруты";
-  els.savedRoutes.appendChild(title);
-  routes.slice(0, 6).forEach((route) => {
+  const note = document.createElement("p");
+  note.className = "pane-note";
+  note.textContent = routes.length
+    ? "Звезда — любимый маршрут. Их не больше пяти: новый встаёт первым, самый старый уходит из любимых."
+    : "Здесь появятся маршруты, которые вы сохраните кнопкой «Сохранить».";
+  els.savedRoutes.appendChild(note);
+  routes.forEach((route) => {
     const row = document.createElement("div");
-    row.className = "route-row";
+    row.className = "saved-card";
     const open = document.createElement("button");
     open.type = "button";
-    open.textContent = `${route.favorite ? "★ " : ""}${route.name}`;
+    open.className = "place-card";
+    open.innerHTML = `<span><b>${escapeHtml(route.favorite ? `★ ${route.name}` : route.name)}</b><small>${escapeHtml(routeEnds(route))}</small></span>`;
     open.addEventListener("click", () => restoreRoute(route));
+    const actions = document.createElement("div");
+    actions.className = "saved-actions";
     const star = document.createElement("button");
     star.type = "button";
+    star.className = "icon-act";
+    star.title = route.favorite ? "Убрать из любимых" : "В любимые";
     star.textContent = route.favorite ? "★" : "☆";
     star.addEventListener("click", () => {
-      updateRoute(route.id, { favorite: !route.favorite });
+      const result = setFavorite(route.id, !route.favorite);
       renderSavedRoutes();
-      renderQuick();
+      renderDeskSafe();
+      if (result.dropped) toast(`«${result.dropped.name}» убран из любимых: их не больше пяти`);
     });
-    row.append(open, star);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "icon-act";
+    del.title = "Удалить";
+    del.textContent = "✕";
+    del.addEventListener("click", () => {
+      deleteRoute(route.id);
+      renderSavedRoutes();
+      renderDeskSafe();
+    });
+    actions.append(star, del);
+    row.append(open, actions);
     els.savedRoutes.appendChild(row);
   });
+}
+
+function renderDeskSafe() {
+  const desk = $("deskModal");
+  if (desk && !desk.classList.contains("hidden")) renderDesk();
 }
 
 function restoreRoute(route) {
@@ -1384,7 +1670,8 @@ function saveCurrentRoute() {
     stops: [...state.stops, state.destPos],
   });
   renderSavedRoutes();
-  toast("Маршрут сохранён на этом телефоне");
+  showSheetTab("saved");
+  toast("Маршрут на вкладке «Сохранённые». «В путь» остаётся внизу");
 }
 
 function saveFolkForm() {
@@ -1414,7 +1701,55 @@ function saveFolkForm() {
   closeModal($("folkFormModal"));
   $("folkLocalInput").value = "";
   $("folkStoryInput").value = "";
-  toast("Метка «" + local + "» стоит на вашей карте");
+  toast("Метка «" + local + "» на карте. В кабинете она со статусом «на проверке»");
+}
+
+function deskScopeNote() {
+  const note = document.createElement("p");
+  note.className = "modal-sub";
+  note.textContent = "Этот кабинет только на этом телефоне. На другом телефоне этих данных нет.";
+  return note;
+}
+
+function folkStatusText(status) {
+  if (status === "approved") return "показана на карте";
+  if (status === "rejected") return "отклонена";
+  return "на проверке";
+}
+
+function appendMyFolkMarks(box, user) {
+  const mine = loadFolkAdded().filter((mark) => mark.author === user.login);
+  const head = document.createElement("p");
+  head.textContent = mine.length ? "Мои метки живых имён" : "Своих меток пока нет.";
+  box.appendChild(head);
+  mine.forEach((mark) => {
+    const row = document.createElement("div");
+    row.className = "route-row";
+    row.textContent = `${mark.local} · ${folkStatusText(mark.status)}`;
+    box.appendChild(row);
+  });
+}
+
+async function openHazardReport() {
+  const report = window.open("", "_blank");
+  if (!report) {
+    toast("Разрешите всплывающее окно, чтобы сохранить PDF");
+    return;
+  }
+  report.document.write("<p>Ищу улицы для отчёта…</p>");
+  report.document.close();
+  const withStreets = await Promise.all((state.hazards || []).map(async (hazard) => {
+    let street = "";
+    try {
+      street = await reverseGeocode(hazard.lat, hazard.lon);
+    } catch {
+      street = "";
+    }
+    return { ...hazard, street };
+  }));
+  report.document.open();
+  report.document.write(hazardReportHtml(withStreets, HAZARD_TYPES));
+  report.document.close();
 }
 
 function renderDesk() {
@@ -1425,14 +1760,15 @@ function renderDesk() {
   title.textContent = user ? (user.role === "admin" ? "Кабинет администратора" : "Мой кабинет") : "Кабинет";
   box.appendChild(title);
   if (!user) {
-    box.insertAdjacentHTML("beforeend", `<label class="field"><span>Логин</span><input id="deskLogin" type="text" autocomplete="username" /></label><label class="field"><span>Пароль</span><input id="deskPass" type="password" autocomplete="current-password" /></label>`);
+    box.insertAdjacentHTML("beforeend", `<label class="field"><span>Почта</span><input id="deskEmail" type="email" autocomplete="email" placeholder="name@mail.ru" /></label><label class="field"><span>Логин</span><input id="deskLogin" type="text" autocomplete="username" /></label><label class="field"><span>Пароль</span><input id="deskPass" type="password" autocomplete="current-password" /></label>`);
     const enter = document.createElement("button");
     enter.className = "btn primary block";
     enter.type = "button";
     enter.textContent = "Войти";
     enter.addEventListener("click", async () => {
       try {
-        await loginUser($("deskLogin").value, $("deskPass").value);
+        await loginSmart($("deskLogin").value, $("deskPass").value);
+        store.set("sw_remember", { login: $("deskLogin").value.trim(), email: $("deskEmail")?.value.trim() || store.get("sw_remember", {}).email || "" });
         toast("Вы вошли");
         renderDesk();
       } catch (err) {
@@ -1444,24 +1780,56 @@ function renderDesk() {
     reg.type = "button";
     reg.textContent = "Создать кабинет";
     reg.addEventListener("click", async () => {
+      const login = $("deskLogin").value.trim();
+      const email = $("deskEmail").value.trim();
+      const password = $("deskPass").value;
+      if (login.length < 3) {
+        toast("Логин должен быть не короче 3 символов");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        toast("Нужна настоящая почта, на неё придёт письмо");
+        return;
+      }
+      if (password.length < 6) {
+        toast("Пароль должен быть не короче 6 символов");
+        return;
+      }
+      store.set("sw_remember", { login, email });
+      showMailCode(login, email);
       try {
-        await registerUser($("deskLogin").value, $("deskPass").value);
-        toast("Кабинет создан на этом телефоне");
-        renderDesk();
+        const data = await registerWithMail(login, email, password);
+        if (data.local) {
+          const code = freshCode();
+          await saveMailPending({ login, email, password, code });
+          await sendCodeLetter(email, code);
+          toast("Письмо ушло. На телефоне обновите почту, код внутри письма");
+          return;
+        }
+        if (data.sent === false) toast("Кабинет создан, но письмо пока не ушло. Нажмите «Отправить код ещё раз»");
+        else toast("Письмо ушло. На телефоне обновите почту, код внутри письма");
+        if (data.handoff) deliverCode(data.email, data.code).catch((err) => toast(err.message));
       } catch (err) {
         toast(err.message);
+        if (!hasMailPending(login)) renderDesk();
       }
     });
     box.append(enter, reg);
+    const remembered = store.get("sw_remember", {});
+    if (remembered.email && $("deskEmail")) $("deskEmail").value = remembered.email;
+    if (remembered.login && $("deskLogin")) $("deskLogin").value = remembered.login;
     const hint = document.createElement("p");
     hint.className = "modal-sub";
-    hint.textContent = "Администратор на этом телефоне: логин admin, пароль volgodonsk.";
+    hint.textContent = "На эту почту придёт код из 4 цифр. Письмо уходит из любого места, где открыта страница и есть интернет. Логин и почта запомнятся на этом телефоне.";
     box.appendChild(hint);
+    box.appendChild(deskScopeNote());
   } else {
     const who = document.createElement("p");
     who.className = "modal-sub";
     who.textContent = `${user.login} · ${user.role === "admin" ? "администратор" : "пользователь"}`;
     box.appendChild(who);
+    box.appendChild(deskScopeNote());
+    appendMyFolkMarks(box, user);
     const mine = loadRoutes()
       .filter((r) => !user || r.owner === user.login || r.owner === "гость" || user.role === "admin")
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.created - a.created);
@@ -1487,10 +1855,10 @@ function renderDesk() {
       star.type = "button";
       star.textContent = route.favorite ? "Убрать из любимых" : "В любимые";
       star.addEventListener("click", () => {
-        updateRoute(route.id, { favorite: !route.favorite });
+        const result = setFavorite(route.id, !route.favorite);
         renderDesk();
         renderSavedRoutes();
-        renderQuick();
+        if (result.dropped) toast(`«${result.dropped.name}» убран из любимых: их не больше пяти`);
       });
       const del = document.createElement("button");
       del.type = "button";
@@ -1516,13 +1884,13 @@ function renderDesk() {
         row.append(document.createTextNode(`${mark.local} · ${mark.author}`));
         const ok = document.createElement("button");
         ok.type = "button";
-        ok.textContent = "Опубликовать";
+        ok.textContent = "Показать на этой карте";
         ok.addEventListener("click", () => {
           setFolkStatus(mark.id, "approved");
           const live = state.folkPlaces.find((p) => p.id === mark.id);
           if (live) live.status = "approved";
           drawFolkLayer();
-          toast("Метка опубликована на этом телефоне");
+          toast("Метка показана на этой карте. Другие телефоны её не увидят");
           renderDesk();
         });
         const no = document.createElement("button");
@@ -1532,6 +1900,7 @@ function renderDesk() {
           setFolkStatus(mark.id, "rejected");
           state.folkPlaces = state.folkPlaces.filter((p) => p.id !== mark.id);
           drawFolkLayer();
+          toast("Метка убрана с карты. В кабинете она останется как отклонённая");
           renderDesk();
         });
         row.append(ok, no);
@@ -1541,15 +1910,7 @@ function renderDesk() {
       pdf.className = "btn secondary block";
       pdf.type = "button";
       pdf.textContent = "PDF проблемных мест";
-      pdf.addEventListener("click", () => {
-        const report = window.open("", "_blank");
-        if (!report) {
-          toast("Разрешите всплывающее окно, чтобы сохранить PDF");
-          return;
-        }
-        report.document.write(hazardReportHtml(state.hazards, HAZARD_TYPES));
-        report.document.close();
-      });
+      pdf.addEventListener("click", () => openHazardReport());
       box.appendChild(pdf);
     }
     const out = document.createElement("button");
@@ -1669,10 +2030,10 @@ function renderPanel() {
     els.scoreRing.textContent = s.score;
     els.scoreRing.className = `score-ring ${s.level}`;
     els.safetyTitle.textContent = s.title;
-    const alt = state.walkOthers.length
-      ? `Сравнил ${state.walkOthers.length + 1} варианта пути и выбрал самый безопасный`
-      : "Проверил переходы, дороги и мосты на пути";
-    els.safetySub.textContent = walk.extraPct > 0 ? `${alt} (+${walk.extraPct}% к длине)` : alt;
+    const longer = walk.extraPct > 0 ? ` Длиннее прямого на ${walk.extraPct}%.` : "";
+    els.safetySub.textContent = `${routeClaimShort()}${longer}`;
+    const claim = $("scoreClaim");
+    if (claim) claim.textContent = routeClaimText();
     els.reasons.innerHTML = [
       ...s.plus.map((t) => `<li class="plus">${escapeHtml(t)}</li>`),
       ...s.minus.map((t) => `<li class="minus">${escapeHtml(t)}</li>`),
@@ -1743,19 +2104,44 @@ function renderLeaveCard() {
 
 /* ================= построение ================= */
 
-function showRouteStatus(extra) {
+function ruVariants(n) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return `${n} пеший вариант`;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return `${n} пеших варианта`;
+  return `${n} пеших вариантов`;
+}
+
+function routeClaimShort() {
+  if (state.stops.length > 0) return "Один путь через выбранные точки. Оценка по карте.";
+  if (state.routesCompared > 1) return `Сравнил ${ruVariants(state.routesCompared)}. Оценка по карте.`;
+  if (state.altTried > 0) return "Другого пешего варианта не вышло. Оценка по карте.";
+  return "Короткий путь, обход не строился. Оценка по карте.";
+}
+
+function routeClaimText() {
+  if (state.stops.length > 0) {
+    return "Пеший путь через выбранные точки. Обходы не сравнивались. Балл — оценка по карте OpenStreetMap, не осмотр улицы.";
+  }
+  if (state.routesCompared > 1) {
+    return `Сравнил ${ruVariants(state.routesCompared)} и оставил более безопасный по карте. Это оценка OpenStreetMap, не осмотр улицы.`;
+  }
+  if (state.altTried > 0) {
+    return "Обход не дал другого пешего пути. Балл — оценка по карте OpenStreetMap, не осмотр улицы.";
+  }
+  return "Один пеший путь: на короткой дистанции обход не строится. Балл — оценка по карте OpenStreetMap, не осмотр улицы.";
+}
+
+function showRouteStatus(note) {
   const s = state.walkRoute?.safety;
   if (!s) return;
-  let text = "Готово: это самый безопасный найденный путь.";
-  let type = "ok";
-  if (s.level === "bad") {
-    text = "Есть опасные участки — они красные на карте.";
-    type = "error";
-  } else if (s.level === "warn") {
-    text = "На жёлтых участках будь внимателен.";
-    type = "warn";
-  }
-  setStatus(extra ? `${text} ${extra}` : text, type);
+  const head = s.level === "bad"
+    ? "На линии есть красные участки."
+    : s.level === "warn"
+      ? "Есть жёлтые участки."
+      : "Пеший путь построен.";
+  const type = s.level === "ok" ? "ok" : "warn";
+  setStatus(note ? `${head} ${note}` : head, type);
 }
 
 async function buildRoute({ reroute = false } = {}) {
@@ -1773,9 +2159,11 @@ async function buildRoute({ reroute = false } = {}) {
     await ensureDestinationFromInput();
     if (!reroute) setStatus("Строю путь и проверяю переходы…");
 
-    const from = routeOrigin();
+    const from = reroute && state.userPos && !state.demo
+      ? { lat: state.userPos.lat, lon: state.userPos.lon, label: "Вы здесь" }
+      : routeOrigin();
     const to = state.destPos;
-    const through = routePoints();
+    const through = from && to ? [from, ...state.stops, to] : null;
     const multi = state.stops.length > 0;
     state.carFailed = false;
     const carPromise = (multi ? buildDriveThrough(through) : buildDrivingRoute(from, to)).catch(() => null);
@@ -1783,17 +2171,8 @@ async function buildRoute({ reroute = false } = {}) {
     try {
       direct = multi ? await buildWalkThrough(through, safetyCtx()) : await buildDirectWalk(from, to, safetyCtx());
     } catch (err) {
-      const car = await carPromise;
-      state.carFailed = !car;
-      if (car && !reroute) {
-        state.walkRoute = null;
-        state.walkOthers = [];
-        state.carRoute = car;
-        state.activeMode = "car";
-        state.followUser = false;
-        openSheet();
-        paintRoutes();
-        setStatus("Пеший сервер не ответил. Показан путь на машине — пешком попробуйте ещё раз.", "warn");
+      if (reroute && state.walkRoute) {
+        setStatus("Пеший путь не перестроился. На карте остался прежний.", "warn");
         return;
       }
       throw err;
@@ -1801,6 +2180,8 @@ async function buildRoute({ reroute = false } = {}) {
 
     state.walkRoute = direct.best;
     state.walkOthers = [];
+    state.routesCompared = 1;
+    state.altTried = 0;
     if (!reroute) {
       state.carRoute = null;
       state.activeMode = "foot";
@@ -1816,32 +2197,45 @@ async function buildRoute({ reroute = false } = {}) {
     state.followUser = false;
     openSheet();
     paintRoutes();
-    showRouteStatus("Ищу ещё более безопасные варианты…");
+    const willCompare = !multi && haversine(from, to) >= 350;
+    if (willCompare) setStatus("Пеший путь уже на карте. Проверяю, есть ли вариант безопаснее.");
+    else showRouteStatus();
 
     carPromise.then((car) => {
-      if (buildId !== state.buildId) return;
+      if (buildId !== state.buildId || !state.walkRoute) return;
       state.carFailed = !car;
       if (car) state.carRoute = car;
       renderPanel();
     });
 
-    const altJob = multi ? Promise.resolve(null) : buildWalkAlternatives(from, to, safetyCtx(), direct.raw);
+    const altJob = multi ? Promise.resolve({ best: null, others: [], tried: 0 }) : buildWalkAlternatives(from, to, safetyCtx(), direct.raw);
     altJob
       .then((alt) => {
         if (buildId !== state.buildId || state.navigating) return;
-        if (!alt) return showRouteStatus();
+        state.altTried = alt?.tried || 0;
+        if (!alt?.best) return showRouteStatus();
         const improved = alt.best.route !== direct.raw && alt.best.safety.score > direct.best.safety.score;
         state.walkRoute = alt.best;
         state.walkOthers = alt.others;
+        state.routesCompared = alt.others.length + 1;
         if (state.activeMode === "foot") paintRoutes({ fit: false });
         else renderPanel();
-        showRouteStatus(improved ? `Нашёл путь безопаснее: ${alt.best.safety.score}/100 вместо ${direct.best.safety.score}.` : null);
-        if (improved) toast("Маршрут заменён на более безопасный");
+        showRouteStatus(improved ? `Этот пеший вариант лучше по карте: ${alt.best.safety.score}/100 вместо ${direct.best.safety.score}.` : null);
+        if (improved) toast("Маршрут заменён на более безопасный по карте");
       })
       .catch(() => showRouteStatus());
   } catch (err) {
     console.error(err);
-    setStatus(err.message || "Не удалось построить маршрут", "error");
+    if (/Пеший маршрут не построился/.test(err.message || "")) {
+      state.walkRoute = null;
+      state.walkOthers = [];
+      state.carRoute = null;
+      state.route = null;
+      state.activeMode = "foot";
+      state.routeGroup?.clearLayers();
+      renderPanel();
+    }
+    setStatus(err.message || "Пеший маршрут не построился. Нажмите «Построить» ещё раз.", "error");
     openSheet();
   } finally {
     state.building = false;
@@ -1855,6 +2249,8 @@ function setActiveMode(mode) {
   if (mode === state.activeMode) return;
   state.activeMode = mode;
   paintRoutes({ fit: !state.navigating });
+  if (mode === "car") setStatus("Это путь на машине, его везут родители. Пешком идите по цветной линии.", "warn");
+  else showRouteStatus();
   if (state.navigating) restartNavigation({ announce: true });
 }
 
@@ -1865,6 +2261,39 @@ async function requestWakeLock() {
     state.wakeLock = await navigator.wakeLock?.request("screen");
   } catch {
     state.wakeLock = null;
+  }
+}
+
+function drawnStart() {
+  const point = state.route?.latlngs?.[0];
+  return point ? { lat: point[0], lon: point[1] } : routeOrigin();
+}
+
+function waitingForStart(pos) {
+  if (state.demo || !state.originCustom || !pos || (pos.accuracy || 0) > 80) return false;
+  const start = drawnStart();
+  if (!start) return false;
+  return haversine(pos, start) > 150;
+}
+
+function holdForStart(pos) {
+  state.offCount = 0;
+  const start = drawnStart();
+  const away = start ? haversine(pos, start) : 0;
+  state.userMarker.setLatLng([pos.lat, pos.lon]);
+  if (state.followUser) state.map.setView([pos.lat, pos.lon], Math.max(state.map.getZoom(), 16), { animate: false });
+  els.navIcon.textContent = "А";
+  els.navDist.textContent = formatDistance(away);
+  els.navText.textContent = "Сначала дойдите до пункта А";
+  els.navThen.textContent = "маршрут нарисован оттуда, не от точки GPS";
+  els.navThen.classList.remove("hidden");
+  els.etaTime.textContent = "не здесь";
+  els.etaSub.textContent = "«Моё местоположение» начнёт путь отсюда";
+  els.navProgress.style.width = "0%";
+  els.coach.classList.add("hidden");
+  if (!state.spoken.has("wait-start")) {
+    state.spoken.add("wait-start");
+    speak("Сначала дойдите до пункта А. Маршрут начнётся там.");
   }
 }
 
@@ -1896,7 +2325,7 @@ function restartNavigation({ announce = false } = {}) {
   if (state.passedLayer) state.passedLayer.remove();
   state.passedLayer = L.polyline([], { color: COLORS.passed, weight: 8, opacity: 1, lineCap: "round" }).addTo(state.map);
 
-  if (announce) {
+  if (announce && !waitingForStart(state.userPos)) {
     const first = state.nav.steps[0]?.text || "Поехали";
     speak(state.route.mode === "car" ? `Маршрут начат. ${first}` : `Идём. ${first}. Переходи дорогу только по переходам.`);
   }
@@ -1908,6 +2337,14 @@ function restartNavigation({ announce = false } = {}) {
 function onNavPosition(pos) {
   const nav = state.nav;
   if (!nav) return;
+  if (waitingForStart(pos)) {
+    holdForStart(pos);
+    return;
+  }
+  if (state.spoken.has("wait-start") && !state.spoken.has("start-ok")) {
+    state.spoken.add("start-ok");
+    speak("Вы у пункта А. Идём по маршруту.");
+  }
   const t = trackPosition(nav, pos);
   state.track = t;
   state.maxProgress = Math.max(state.maxProgress, t.progress);
@@ -2027,18 +2464,21 @@ function stopNavigation() {
 }
 
 function arrive() {
-  const fair = state.maxProgress > 0.6;
+  const demo = state.demo;
+  const fair = state.maxProgress > 0.6 && !demo;
   stopNavigation();
-  speak("Ты на месте. Молодец!");
+  speak(demo ? "Демо-проход закончен." : "Ты на месте. Молодец!");
   if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 250]);
   if (fair) {
     state.stars += 1;
     store.set("sw_stars", state.stars);
     renderStars();
   }
-  els.arriveText.textContent = fair
-    ? `+1 звезда безопасности. У тебя уже ${state.stars} ⭐`
-    : "Маршрут завершён.";
+  els.arriveText.textContent = demo
+    ? "Демо-проход закончен. Звезда даётся, когда путь пройден по-настоящему."
+    : fair
+      ? `+1 звезда безопасности. У тебя уже ${state.stars} ⭐`
+      : "Маршрут завершён.";
   openModal(els.arriveModal);
 }
 
@@ -2082,6 +2522,7 @@ function rememberHazards(next, { announce = true } = {}) {
   state.hazards = list;
   store.set("sw_hazards", list);
   drawHazards();
+  renderProblems();
   if (changed) rescoreAfterHazards();
 }
 
@@ -2135,6 +2576,17 @@ async function refreshSharedHazards() {
   return hazardSync;
 }
 
+function hazardTitle(hazard, type) {
+  const name = store.get("sw_hazard_names", {})[hazard.id];
+  return name ? `${type.label}: ${name}` : type.label;
+}
+
+function rememberHazardName(id, name) {
+  const names = store.get("sw_hazard_names", {});
+  if (name) names[id] = name;
+  store.set("sw_hazard_names", names);
+}
+
 function drawHazards() {
   if (!state.hazardLayer) return;
   state.hazardLayer.clearLayers();
@@ -2148,11 +2600,11 @@ function drawHazards() {
     const box = document.createElement("div");
     const note = state.unsynced.has(h.id)
       ? "пока только на этом телефоне"
-      : `видно всем · пропадёт через ${ruDays(left)}`;
-    box.innerHTML = `<b>${escapeHtml(type.label)}</b><br><small>${note}</small><br>`;
+      : `в общем списке · пропадёт через ${ruDays(left)}`;
+    box.innerHTML = `<b>${escapeHtml(hazardTitle(h, type))}</b><br><small>${note}</small><br>`;
     const del = document.createElement("button");
     del.className = "popup-btn";
-    del.textContent = "Убрать с общей карты";
+    del.textContent = state.unsynced.has(h.id) ? "Убрать с этой карты" : "Убрать из общего списка";
     del.addEventListener("click", () => removeSharedHazard(h.id));
     box.appendChild(del);
     marker.bindPopup(box).addTo(state.hazardLayer);
@@ -2160,6 +2612,7 @@ function drawHazards() {
 }
 
 async function removeSharedHazard(id) {
+  const shared = !state.unsynced.has(id);
   state.unsynced.add(id);
   hazardEpoch += 1;
   rememberHazards(state.hazards.filter((item) => item.id !== id), { announce: false });
@@ -2168,10 +2621,10 @@ async function removeSharedHazard(id) {
     hazardEpoch += 1;
     state.unsynced.delete(id);
     rememberHazards(next, { announce: false });
-    toast("Отметку убрали у всех");
+    toast(shared ? "Убрал из общего списка" : "Убрал с этой карты");
   } catch {
     queueMarkChange({ op: "remove", id });
-    toast("Уберу с общей карты, когда появится связь");
+    toast(shared ? "С этой карты убрал. Из общего списка уберу, когда появится связь" : "Убрал с этой карты");
   }
 }
 
@@ -2184,13 +2637,24 @@ function rescoreAfterHazards() {
   }
 }
 
+function canAddHazard() {
+  const user = currentUser();
+  return Boolean(user && (user.verified || user.role === "admin"));
+}
+
 function toggleReportMode(on = !state.reportMode) {
+  if (on && !canAddHazard()) {
+    toast("Ставить яму или фонарь может только тот, кто подтвердил почту. Смотреть точки могут все");
+    renderDesk();
+    openModal(els.deskModal);
+    return;
+  }
   state.reportMode = on;
   els.btnReport.classList.toggle("active", on);
   document.body.classList.toggle("reporting", on);
   if (on) {
     closeSheet();
-    toast("Нажмите на карту. Отметку увидят все");
+    toast("Нажмите на карту. Точку увидят все, если она уйдёт в общий список");
   }
 }
 
@@ -2207,6 +2671,15 @@ function renderHazardTypes() {
 }
 
 async function saveSharedHazard(type) {
+  if (!canAddHazard()) {
+    toast("Ставить яму или фонарь может только подтверждённый кабинет");
+    return;
+  }
+  const name = $("hazardName")?.value.trim() || "";
+  if (name.length < 2) {
+    toast("Напишите название точки, например «яма у школы»");
+    return;
+  }
   if (!state.pendingHazard || state.savingHazard) return;
   const ts = Date.now();
   const draft = normalizeMark({
@@ -2218,12 +2691,14 @@ async function saveSharedHazard(type) {
     exp: ts + hazardTtlMs(type.id),
   });
   state.pendingHazard = null;
+  if ($("hazardName")) $("hazardName").value = "";
   closeModal(els.hazardModal);
   if (!draft) return;
   if (duplicateMark(state.hazards, draft)) {
     toast("Рядом уже есть такая отметка");
     return;
   }
+  rememberHazardName(draft.id, name);
   state.savingHazard = true;
   hazardEpoch += 1;
   state.unsynced.add(draft.id);
@@ -2233,10 +2708,10 @@ async function saveSharedHazard(type) {
     hazardEpoch += 1;
     state.unsynced.delete(draft.id);
     rememberHazards(next, { announce: false });
-    toast(next.some((item) => item.id === draft.id) ? "Отметка на общей карте. Её увидят и другие" : "Рядом уже есть такая отметка");
+    toast(next.some((item) => item.id === draft.id) ? "Отметка в общем списке" : "Рядом уже есть такая отметка");
   } catch (err) {
     queueMarkChange({ op: "add", item: draft });
-    toast(err.status === 429 ? "Слишком много отметок за час. Эта отправится чуть позже" : "Сохранил на этом телефоне. На общую карту уйдёт, когда появится связь");
+    toast(err.status === 429 ? "Слишком много отметок за час. Пока она только на этом телефоне" : "Пока только на этом телефоне. В общий список уйдёт, когда появится связь");
   } finally {
     state.savingHazard = false;
   }
@@ -2288,15 +2763,21 @@ function tellArrived() {
 }
 
 function sendSos() {
-  if (!state.userPos) {
-    toast("Нет координат — включите геолокацию");
+  const gps = state.userPos;
+  const origin = routeOrigin();
+  const place = gps || origin;
+  if (!place) {
+    toast("Нет координат — включите геолокацию или укажите пункт А");
     return;
   }
-  const { lat, lon } = state.userPos;
+  const { lat, lon } = place;
+  const where = gps
+    ? (state.originCustom ? "координаты телефона, не пункт А" : els.currentAddress.textContent)
+    : `пункт А: ${origin.label}. Это не текущая точка GPS`;
   const url = appUrl({ child: `${lat.toFixed(6)},${lon.toFixed(6)}` });
   shareText(
     "SOS",
-    `SOS! Мне нужна помощь. Я здесь: ${els.currentAddress.textContent}. Карта: https://yandex.ru/maps/?pt=${lon.toFixed(6)},${lat.toFixed(6)}&z=17`,
+    `SOS! Мне нужна помощь. Я здесь: ${where}. Карта: https://yandex.ru/maps/?pt=${lon.toFixed(6)},${lat.toFixed(6)}&z=17`,
     url
   );
 }
@@ -2445,6 +2926,19 @@ async function useDemoPosition() {
 
 function applyUrlParams() {
   const p = new URLSearchParams(location.search);
+  const confirmToken = p.get("confirm");
+  if (confirmToken) {
+    fetch(`/api/auth/confirm?token=${encodeURIComponent(confirmToken)}`)
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (!ok) throw new Error(data.error || "Ссылка не подошла");
+        saveServerUser(data.user);
+        toast("Почта подтверждена. Теперь можно входить и ставить опасные точки");
+        history.replaceState(null, "", location.pathname);
+        renderDesk();
+      })
+      .catch((err) => toast(err.message || "Не удалось подтвердить почту"));
+  }
   const parse = (v) => {
     const [lat, lon] = (v || "").split(",").map(Number);
     return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
@@ -2598,12 +3092,32 @@ function bindEvents() {
   });
   els.btnMyOrigin.addEventListener("click", useMyLocationAsOrigin);
   els.btnAddStop.addEventListener("click", beginExtraStop);
+  document.querySelectorAll(".sheet-tab").forEach((btn) => {
+    btn.addEventListener("click", () => showSheetTab(btn.dataset.tab));
+  });
+  document.querySelectorAll("[data-period]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.problemPeriod = btn.dataset.period;
+      renderProblems();
+    });
+  });
+  $("btnScoreWhy").addEventListener("click", () => {
+    const details = $("scoreDetails");
+    const open = details.classList.toggle("hidden") === false;
+    $("btnScoreWhy").textContent = open ? "Скрыть пояснение" : "Почему такой балл";
+  });
   els.btnSaveRoute.addEventListener("click", saveCurrentRoute);
   els.btnDesk.addEventListener("click", () => {
     renderDesk();
     openModal(els.deskModal);
   });
   els.btnAddFolk.addEventListener("click", () => {
+    if (!canAddHazard()) {
+      toast("Точку с названием может поставить только тот, кто подтвердил почту. Смотреть могут все");
+      renderDesk();
+      openModal(els.deskModal);
+      return;
+    }
     state.pickTarget = "folk";
     state.folkOn = true;
     store.set("sw_folk", true);

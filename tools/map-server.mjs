@@ -1,6 +1,7 @@
 import http from "http";
 import fs from "fs";
 import path from "path";
+import { registerAccount, confirmAccount, confirmByCode, resendCode, loginAccount, cancelRegistration, mailboxConfigured, browserDelivery, sendConfirmation } from "./auth-mail.mjs";
 
 const root = process.cwd();
 const types = {
@@ -93,8 +94,96 @@ async function loadYandexImage(src) {
   return item;
 }
 
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res, status, body) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+}
+
 const server = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url, "http://127.0.0.1");
+  if (requestUrl.pathname === "/api/auth/register" && req.method === "POST") {
+    try {
+      const body = await readJson(req);
+      const created = registerAccount(body);
+      if (created.status !== 200) {
+        sendJson(res, created.status, { error: created.error });
+        return;
+      }
+      let sent = true;
+      try {
+        await sendConfirmation({ to: created.user.email, code: created.code });
+      } catch (err) {
+        sent = false;
+        console.error("mail", err.message);
+      }
+      sendJson(res, 200, { sent, email: created.user.email });
+    } catch {
+      sendJson(res, 400, { error: "Некорректный запрос" });
+    }
+    return;
+  }
+  if (requestUrl.pathname === "/api/auth/confirm-code" && req.method === "POST") {
+    try {
+      const result = confirmByCode(await readJson(req));
+      sendJson(res, result.status, result.user ? { user: result.user } : { error: result.error });
+    } catch {
+      sendJson(res, 400, { error: "Некорректный запрос" });
+    }
+    return;
+  }
+  if (requestUrl.pathname === "/api/auth/resend" && req.method === "POST") {
+    try {
+      const issued = resendCode((await readJson(req)).login);
+      if (issued.status !== 200) {
+        sendJson(res, issued.status, { error: issued.error });
+        return;
+      }
+      let sent = true;
+      try {
+        await sendConfirmation({ to: issued.email, code: issued.code });
+      } catch (err) {
+        sent = false;
+        console.error("mail", err.message);
+      }
+      sendJson(res, 200, { sent });
+    } catch {
+      sendJson(res, 400, { error: "Некорректный запрос" });
+    }
+    return;
+  }
+  if (requestUrl.pathname === "/api/auth/confirm") {
+    const result = confirmAccount(requestUrl.searchParams.get("token") || "");
+    sendJson(res, result.status, result.user ? { user: result.user } : { error: result.error });
+    return;
+  }
+  if (requestUrl.pathname === "/api/auth/login" && req.method === "POST") {
+    try {
+      const result = loginAccount(await readJson(req));
+      sendJson(res, result.status, result.user ? { user: result.user } : { error: result.error });
+    } catch {
+      sendJson(res, 400, { error: "Некорректный запрос" });
+    }
+    return;
+  }
+  if (requestUrl.pathname === "/api/auth/mailbox") {
+    sendJson(res, 200, { configured: mailboxConfigured() });
+    return;
+  }
   if (requestUrl.pathname === "/api/place-image") {
     const src = yandexImageUrl(requestUrl.searchParams.get("src") || "");
     if (!src) {

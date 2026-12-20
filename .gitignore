@@ -3,6 +3,7 @@ node_modules/
 Техника молодежи 2026/готово/
 .env
 .env.local
+data/auth-store.json
 ССЫЛКИ-для-преподавателя.txt
 .DS_Store
 Thumbs.db
