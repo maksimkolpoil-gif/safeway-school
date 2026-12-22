@@ -78,6 +78,7 @@
         <span class="grip-hint">свернуть</span>
       </div>
 
+      <div class="sheet-scroll" id="sheetScroll">
       <div class="where">
         <div class="where-row">
           <span class="dot from"></span>
@@ -114,7 +115,6 @@
         <button type="button" class="sheet-tab" data-tab="problems" id="tabProblems">Проблемы</button>
       </div>
 
-      <div class="sheet-scroll" id="sheetScroll">
       <div class="sheet-pane" data-pane="now">
       <div class="stop-list" id="stopList"></div>
       <div class="status" id="status">Введите адрес — SafeWay построит пеший путь и оценит его по карте.</div>
@@ -148,8 +148,9 @@
           <div class="safety-head">
             <span class="score-ring" id="scoreRing">—</span>
             <div>
-            <div class="safety-title" id="safetyTitle">—</div>
-            <div class="safety-sub" id="safetySub">—</div>
+              <div class="safety-title" id="safetyTitle">—</div>
+              <div class="safety-sub" id="safetySub">—</div>
+            </div>
           </div>
         </div>
         <button type="button" class="chip score-why" id="btnScoreWhy">Почему такой балл</button>
@@ -174,7 +175,6 @@
         <ol class="steps-list hidden" id="stepsList"></ol>
         <p class="dest-confirm" id="destConfirm"></p>
       </div>
-      </div>
       <div class="sheet-pane hidden" data-pane="saved">
         <div class="saved-routes" id="savedRoutes"></div>
       </div>
@@ -191,16 +191,16 @@
         </div>
         <div id="problemList"></div>
       </div>
+      <p class="legal-links">
+        <a href="./privacy.html">Политика конфиденциальности</a>
+        <a href="./cookies.html">Файлы cookie</a>
+      </p>
       </div>
 
       <div class="actions">
         <button class="btn secondary" id="btnRoute" type="button" disabled>Построить</button>
         <button class="btn primary" id="btnNav" type="button" disabled>В путь</button>
       </div>
-      <p class="legal-links">
-        <a href="./privacy.html">Политика конфиденциальности</a>
-        <a href="./cookies.html">Файлы cookie</a>
-      </p>
     </div>
   </section>
 

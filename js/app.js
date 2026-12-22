@@ -104,6 +104,7 @@ const els = {};
   "arriveTell", "toast", "btnLayer", "layerLegend", "btnFolk", "folkLegend", "folkModal",
   "btnDesk", "deskModal", "btnChangeOrigin", "btnMyOrigin", "btnAddStop", "stopList", "savedRoutes", "btnSaveRoute", "btnAddFolk", "safePlaces",
 ].forEach((id) => (els[id] = $(id)));
+if (els.suggestions) document.body.appendChild(els.suggestions);
 
 const store = {
   get(k, d) {
@@ -1410,6 +1411,21 @@ async function searchAddress(query) {
   return items || [];
 }
 
+function placeSuggestions() {
+  if (!els.suggestions.classList.contains("open")) return;
+  const rect = els.destination.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom - 12;
+  const spaceAbove = rect.top - 12;
+  const openUp = spaceBelow < 140 && spaceAbove > spaceBelow;
+  const maxHeight = Math.max(96, Math.min(200, openUp ? spaceAbove : spaceBelow));
+  els.suggestions.style.left = `${Math.round(rect.left)}px`;
+  els.suggestions.style.width = `${Math.round(rect.width)}px`;
+  els.suggestions.style.maxHeight = `${maxHeight}px`;
+  els.suggestions.style.top = openUp
+    ? `${Math.round(Math.max(8, rect.top - maxHeight - 6))}px`
+    : `${Math.round(rect.bottom + 6)}px`;
+}
+
 function showSuggestions(items) {
   els.suggestions.innerHTML = "";
   if (!items.length) {
@@ -1425,6 +1441,7 @@ function showSuggestions(items) {
     els.suggestions.appendChild(li);
   });
   els.suggestions.classList.add("open");
+  placeSuggestions();
 }
 
 async function ensureDestinationFromInput() {
@@ -1441,6 +1458,9 @@ async function ensureDestinationFromInput() {
   els.suggestions.classList.remove("open");
   return state.destPos;
 }
+
+$("sheetScroll")?.addEventListener("scroll", placeSuggestions, { passive: true });
+window.addEventListener("resize", placeSuggestions);
 
 /* ================= позиция ================= */
 

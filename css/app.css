@@ -179,7 +179,7 @@ body.navigating .peek { opacity: 0; visibility: hidden; pointer-events: none; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 0 14px 0;
-  max-height: calc(78vh - var(--host-offset));
+  max-height: min(78dvh, calc(100dvh - 24px - var(--safe-bottom) - var(--host-offset)));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -255,11 +255,11 @@ input[type="text"]:focus,
 
 .suggestions {
   list-style: none;
-  position: absolute;
-  z-index: 6;
+  position: fixed;
+  z-index: 40;
   left: 0;
   right: 0;
-  top: calc(100% + 6px);
+  top: 0;
   max-height: 200px;
   overflow: auto;
   background: var(--panel-2);
@@ -375,7 +375,7 @@ input[type="text"]:focus,
   border-top: 1px solid var(--line);
 }
 
-.sheet-card .legal-links { margin: 0 0 12px; }
+.sheet-card .legal-links { margin: 10px 0 4px; }
 
 .btn {
   border: none;
@@ -921,7 +921,7 @@ textarea { width: 100%; border-radius: 12px; border: 1px solid var(--line); back
     width: 430px;
     padding: 0;
   }
-  .sheet-card { max-height: calc(100vh - 110px - var(--host-offset)); }
+  .sheet-card { max-height: calc(100dvh - 92px - var(--host-offset)); }
   .peek { left: auto; right: 16px; width: 430px; }
   .nav-top, .coach { left: 16px; right: auto; width: 430px; }
   .nav-bottom { left: auto; right: 16px; width: 430px; }
