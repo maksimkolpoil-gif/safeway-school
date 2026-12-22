@@ -706,6 +706,15 @@ body.sheet-open .legend-card { display: none; }
 .stop-row button { border: none; background: transparent; color: var(--muted); cursor: pointer; }
 .saved-routes { margin-top: 8px; }
 .route-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.route-row button {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.route-row button:first-child { flex: 1; text-align: left; }
 .desk-card { max-height: min(78vh, 640px); overflow: auto; }
 .desk-card h3 { margin-top: 0; }
 .desk-list { display: grid; gap: 8px; margin: 10px 0; }
