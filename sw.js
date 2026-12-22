@@ -1,4 +1,4 @@
-const VERSION = "safeway-v38";
+const VERSION = "safeway-v39";
 const SHELL = [
   "./index.html",
   "./map.html",

@@ -13,7 +13,7 @@
       ],
       "accent": "#7ee0ff",
       "photo": "data/folk/naberezhka.jpg",
-      "credit": "Дон у Волгодонска"
+      "credit": "Место метки, Волгодонск"
     },
     {
       "id": "raduga",
@@ -27,7 +27,7 @@
       ],
       "accent": "#ff8ad4",
       "photo": "data/folk/raduga.jpg",
-      "credit": "Дон у Волгодонска"
+      "credit": "Набережная Радуга, Волгодонск"
     },
     {
       "id": "novy",
@@ -41,7 +41,7 @@
       ],
       "accent": "#9b8cff",
       "photo": "data/folk/novy.jpg",
-      "credit": "Дон у Волгодонска"
+      "credit": "Новый город, Волгодонск"
     },
     {
       "id": "stary",
@@ -55,7 +55,7 @@
       ],
       "accent": "#ffc46b",
       "photo": "data/folk/stary.jpg",
-      "credit": "Улица Морская, Волгодонск"
+      "credit": "Старый город, Волгодонск"
     },
     {
       "id": "kurchatka",
@@ -67,7 +67,9 @@
         47.519899734200415,
         42.20746664772035
       ],
-      "accent": "#6ee7b7"
+      "accent": "#6ee7b7",
+      "photo": "data/folk/kurchatka.jpg",
+      "credit": "Проспект Курчатова, Волгодонск"
     },
     {
       "id": "atommash",
@@ -81,7 +83,7 @@
       ],
       "accent": "#5eead4",
       "photo": "data/folk/atommash.jpg",
-      "credit": "Завод Атоммаш"
+      "credit": "Завод Атоммаш, Волгодонск"
     },
     {
       "id": "pobeda",
@@ -95,7 +97,7 @@
       ],
       "accent": "#fda4af",
       "photo": "data/folk/pobeda.jpg",
-      "credit": "Памятник Гагарину, Волгодонск"
+      "credit": "Площадь Победы, Волгодонск"
     },
     {
       "id": "molodezhka",
@@ -107,7 +109,9 @@
         47.5250275779502,
         42.2084362816866
       ],
-      "accent": "#86efac"
+      "accent": "#86efac",
+      "photo": "data/folk/molodezhka.jpg",
+      "credit": "Парк Молодёжный, Волгодонск"
     },
     {
       "id": "solenoe",
@@ -121,7 +125,7 @@
       ],
       "accent": "#67e8f9",
       "photo": "data/folk/solenoe.jpg",
-      "credit": "Цимлянское водохранилище"
+      "credit": "Место метки, Волгодонск"
     },
     {
       "id": "kanal",
@@ -135,7 +139,7 @@
       ],
       "accent": "#38bdf8",
       "photo": "data/folk/kanal.jpg",
-      "credit": "Волго-Донской канал"
+      "credit": "Волго-Донской канал, Волгодонск"
     },
     {
       "id": "troitsky",
@@ -149,7 +153,7 @@
       ],
       "accent": "#fde68a",
       "photo": "data/folk/troitsky.jpg",
-      "credit": "Свято-Троицкий храм"
+      "credit": "Свято-Троицкий храм, Волгодонск"
     },
     {
       "id": "pyatak",
@@ -161,7 +165,9 @@
         47.51985264874524,
         42.20458925933752
       ],
-      "accent": "#fb923c"
+      "accent": "#fb923c",
+      "photo": "data/folk/pyatak.jpg",
+      "credit": "Сквер у рынка, Волгодонск"
     },
     {
       "id": "611f51ed-711d-465a-bf6e-585e86fc0ea7",
@@ -173,7 +179,9 @@
         47.51660994101603,
         42.196958871612416
       ],
-      "accent": "#c084fc"
+      "accent": "#c084fc",
+      "photo": "data/folk/komsa.jpg",
+      "credit": "Кинотеатр Комсомолец, Волгодонск"
     },
     {
       "id": "70259b75-8491-4495-bb9f-cead50e7e4bb",
@@ -185,7 +193,9 @@
         47.54152686095427,
         42.13003635406494
       ],
-      "accent": "#f472b6"
+      "accent": "#f472b6",
+      "photo": "data/folk/pyaty.jpg",
+      "credit": "2-я Бетонная улица, Волгодонск"
     }
   ]
 }

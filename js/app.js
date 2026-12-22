@@ -668,13 +668,101 @@ async function thumbsForTitles(titles) {
     .filter(Boolean);
 }
 
+function loadPhotoImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("photo"));
+    img.src = src;
+  });
+}
+
+function metersBetween(aLat, aLon, bLat, bLon) {
+  const dy = (aLat - bLat) * 110540;
+  const dx = (aLon - bLon) * 111320 * Math.cos((aLat * Math.PI) / 180);
+  return Math.hypot(dx, dy);
+}
+
+async function panoramaPhoto(lat, lon) {
+  const url = `https://api-maps.yandex.ru/services/panoramas/1.x/?l=stv&ll=${lon},${lat}&origin=locate&lang=ru_RU`;
+  const data = await fetchJsonTimeout(url, 7000);
+  const pano = data?.data?.Data;
+  if (!pano?.Images?.imageId || !pano.Point?.coordinates) return null;
+  const [plon, plat] = pano.Point.coordinates;
+  const dist = metersBetween(lat, lon, plat, plon);
+  if (dist > 180) return null;
+  const zoom = (pano.Images.Zooms || []).find((item) => item.level === 1) || pano.Images.Zooms?.[0];
+  if (!zoom) return null;
+  const dir = Number(pano.View?.Direction?.[0] || 0);
+  const origin = Number(pano.EquirectangularProjection?.Origin?.[0] || 0);
+  let center = ((((dir + origin) % 360) + 360) % 360) / 360 * zoom.width;
+  const cropW = 1024;
+  const cropH = 512;
+  const left = center - cropW / 2;
+  const top = zoom.height / 2 - cropH / 2;
+  const tile = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = cropW;
+  canvas.height = cropH;
+  const ctx = canvas.getContext("2d");
+  const x0 = Math.floor(left / tile);
+  const y0 = Math.max(0, Math.floor(top / tile));
+  const x1 = Math.floor((left + cropW - 1) / tile);
+  const y1 = Math.min(Math.ceil(zoom.height / tile) - 1, Math.floor((top + cropH - 1) / tile));
+  const cols = Math.round(zoom.width / tile);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const tx = ((x % cols) + cols) % cols;
+      const img = await loadPhotoImage(`https://pano.maps.yandex.net/${pano.Images.imageId}/${zoom.level}.${tx}.${y}`);
+      ctx.drawImage(img, x * tile - left, y * tile - top, tile, tile);
+    }
+  }
+  return { src: canvas.toDataURL("image/jpeg", 0.86), dist: Math.round(dist), title: "Панорама этого места" };
+}
+
+function satelliteTile(lat, lon, z) {
+  const n = 2 ** z;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+  return { x, y };
+}
+
+async function satellitePhoto(lat, lon) {
+  const z = 17;
+  const { x, y } = satelliteTile(lat, lon, z);
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  for (let dy = 0; dy < 2; dy += 1) {
+    for (let dx = 0; dx < 2; dx += 1) {
+      const img = await loadPhotoImage(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y + dy}/${x + dx}`);
+      ctx.drawImage(img, dx * 256, dy * 256, 256, 256);
+    }
+  }
+  return { src: canvas.toDataURL("image/jpeg", 0.86), dist: 0, title: "Снимок места метки" };
+}
+
 async function organizationPhoto(lat, lon, place) {
   const q = [place.local, place.official, place.address].filter(Boolean).join(" ");
   const url = `/api/place-photo?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&q=${encodeURIComponent(q)}`;
-  const res = await fetch(url);
-  if (!res.ok) return null;
-  const data = await res.json();
-  return data?.src ? { src: data.src, dist: data.dist || 0, title: data.title || "" } : null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.src || (data.dist || 0) > 200) return null;
+    const words = placeWords(place);
+    if (words.length && data.title && !titleHasWord(data.title, words) && data.title !== "Яндекс Карты") return null;
+    return { src: data.src, dist: data.dist || 0, title: data.title || "" };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function findPlacePhoto(lat, lon, place = {}) {
@@ -683,9 +771,17 @@ async function findPlacePhoto(lat, lon, place = {}) {
   if (placePhotoCache.has(key)) return placePhotoCache.get(key);
   let found = null;
   try {
-    found = await organizationPhoto(lat, lon, place);
+    found = await panoramaPhoto(lat, lon);
   } catch {
     found = null;
+  }
+  if (!found) found = await organizationPhoto(lat, lon, place);
+  if (!found) {
+    try {
+      found = await satellitePhoto(lat, lon);
+    } catch {
+      found = null;
+    }
   }
   if (found) placePhotoCache.set(key, found);
   return found;
@@ -703,13 +799,13 @@ function displayPhotoSrc(src) {
   return src;
 }
 
-function localPlacePhoto(place) {
+function savedPlacePhoto(place) {
   const src = place.photo || "";
-  if (!src || /^https?:/i.test(src) || src.startsWith("data:image/")) return null;
-  const credit = String(place.credit || "").toLowerCase().replace(/ё/g, "е");
-  const words = placeWords(place);
-  if (!words.some((word) => credit.includes(word))) return null;
-  return { src, dist: 0, title: place.credit || "" };
+  if (!src) return null;
+  if (/^https?:/i.test(src) || src.startsWith("data:image/") || src.startsWith("data/folk/")) {
+    return { src, dist: 0, title: place.credit || "Фото этого места" };
+  }
+  return null;
 }
 
 function showFoundPhoto(photo, fallback, credit, place, found) {
@@ -755,13 +851,13 @@ async function fillPlacePhoto(photo, fallback, credit, place) {
   fallback.hidden = false;
   fallback.textContent = "Ищем фотографию этого места…";
   photo.hidden = true;
-  const saved = place.photo && (/^https?:/i.test(place.photo) || place.photo.startsWith("data:image/")) ? { src: place.photo, dist: 0, title: place.credit || "" } : null;
+  const saved = savedPlacePhoto(place);
+  if (saved) showFoundPhoto(photo, fallback, credit, place, saved);
   let found = saved;
   if (!found && Number.isFinite(lat) && Number.isFinite(lon)) found = await findPlacePhoto(lat, lon, place);
-  if (!found) found = localPlacePhoto(place);
   if (photoJobs.get(photo) !== job) return { stale: true };
-  showFoundPhoto(photo, fallback, credit, place, found);
-  return found;
+  if (!saved) showFoundPhoto(photo, fallback, credit, place, found);
+  return found || saved;
 }
 
 function openFolkPlace(place) {
