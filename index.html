@@ -7,6 +7,7 @@
   <title>SafeWay School — безопасные маршруты для школьников</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/legal.css" />
   <style>
     body{font-family:Segoe UI,system-ui,sans-serif;background:#0b1220;color:#eef4ff;margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
       background-image:radial-gradient(900px 500px at 10% -10%,#1f3b2c,transparent),radial-gradient(700px 400px at 100% 0%,#243018,transparent)}
@@ -61,6 +62,17 @@
       <li><b>iPhone (Safari):</b> откройте приложение → «Поделиться» → «На экран Домой».</li>
       <li>После установки SafeWay открывается с иконки, как обычное приложение, на весь экран.</li>
     </ul>
+
+    <p class="legal-links">
+      <a href="./privacy.html">Политика конфиденциальности</a>
+      <a href="./cookies.html">Файлы cookie</a>
+    </p>
   </div>
+
+  <div class="cookie-banner" id="cookieBanner" hidden>
+    <p>Сайт сохраняет на этом устройстве кабинет, маршруты и настройки. Карта и поиск адреса обращаются к сторонним сервисам. Подробнее: <a href="./privacy.html">политика конфиденциальности</a> и <a href="./cookies.html">файлы cookie</a>.</p>
+    <button type="button" data-cookie-ok>Понятно</button>
+  </div>
+  <script src="js/legal.js"></script>
 </body>
 </html>

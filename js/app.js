@@ -276,6 +276,7 @@ function renderStars() {
 function openSheet() {
   els.sheet.classList.add("open");
   document.body.classList.add("sheet-open");
+  window.scrollTo(0, 0);
 }
 
 function closeSheet() {
@@ -881,7 +882,6 @@ function openFolkPlace(place) {
 function updateFolkLegend() {
   const show = state.folkOn && !store.get("sw_folk_legend_hidden", false);
   els.folkLegend.classList.toggle("hidden", !show);
-  els.folkLegend.classList.toggle("lower", state.layerOn && !els.layerLegend.classList.contains("hidden"));
   els.btnFolk.classList.toggle("on", state.folkOn);
 }
 
@@ -3172,7 +3172,10 @@ function bindEvents() {
 
   els.peekMain.addEventListener("click", () => {
     openSheet();
-    if (!hasBuiltRoute()) setTimeout(() => els.destination.focus(), 250);
+    if (!hasBuiltRoute()) setTimeout(() => {
+      els.destination.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }, 250);
   });
   els.peekGo.addEventListener("click", startNavigation);
   setupSheetDrag();
@@ -3238,7 +3241,8 @@ function bindEvents() {
     updateFolkLegend();
     updateRouteButton();
     openSheet();
-    els.destination.focus();
+    els.destination.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
     toast("Найдите место поиском или нажмите его на карте");
   });
   ["folkLocalInput", "folkOfficialInput", "folkAddressInput"].forEach((id) => {

@@ -1,8 +1,12 @@
-const VERSION = "safeway-v41";
+const VERSION = "safeway-v43";
 const SHELL = [
   "./index.html",
   "./map.html",
+  "./privacy.html",
+  "./cookies.html",
   "./css/app.css",
+  "./css/legal.css",
+  "./js/legal.js",
   "./js/app.js",
   "./js/geo.js",
   "./js/routing.js",
