@@ -1084,16 +1084,18 @@ async function sendCodeLetter(email, code) {
   } catch {
     started = false;
   }
-  try {
-    await fetch("https://api.formsubmit.cc/submit", {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    });
-    started = true;
-  } catch {
-    /* форма выше уже уносит письмо, если запрос из страницы закрыт */
+  if (!started) {
+    try {
+      await fetch("https://api.formsubmit.cc/submit", {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+      started = true;
+    } catch {
+      started = false;
+    }
   }
   setTimeout(() => {
     form.remove();
